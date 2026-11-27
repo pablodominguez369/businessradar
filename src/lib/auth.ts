@@ -47,3 +47,10 @@ export async function assertAdmin(): Promise<CurrentUser> {
   if (user.profile.role !== "admin") throw new HttpError(403, "Solo los administradores pueden hacer esto");
   return user;
 }
+
+/** For Route Handlers: throws HttpError(401) when there is no session. */
+export async function assertUser(): Promise<CurrentUser> {
+  const user = await getCurrentUser();
+  if (!user) throw new HttpError(401, "No autenticado");
+  return user;
+}

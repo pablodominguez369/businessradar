@@ -33,7 +33,10 @@ export type Database = {
           occurred_at?: string;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "activities_author_id_fkey"; columns: ["author_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "activities_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+        ];
       };
       app_settings: {
         Row: {
@@ -60,7 +63,9 @@ export type Database = {
           updated_at?: string;
           updated_by?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "app_settings_updated_by_fkey"; columns: ["updated_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       companies: {
         Row: {
@@ -68,6 +73,7 @@ export type Database = {
           owner_id: string;
           name: string;
           sector: string | null;
+          sector_id: string | null;
           address: string | null;
           city: string | null;
           province: string | null;
@@ -110,6 +116,7 @@ export type Database = {
           owner_id: string;
           name: string;
           sector?: string | null;
+          sector_id?: string | null;
           address?: string | null;
           city?: string | null;
           province?: string | null;
@@ -152,6 +159,7 @@ export type Database = {
           owner_id?: string;
           name?: string;
           sector?: string | null;
+          sector_id?: string | null;
           address?: string | null;
           city?: string | null;
           province?: string | null;
@@ -189,7 +197,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "companies_merged_into_fkey"; columns: ["merged_into"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "companies_owner_id_fkey"; columns: ["owner_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       duplicate_candidates: {
         Row: {
@@ -225,7 +236,11 @@ export type Database = {
           resolved_at?: string | null;
           resolved_by?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "duplicate_candidates_company_a_fkey"; columns: ["company_a"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "duplicate_candidates_company_b_fkey"; columns: ["company_b"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "duplicate_candidates_resolved_by_fkey"; columns: ["resolved_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       favorites: {
         Row: {
@@ -243,7 +258,10 @@ export type Database = {
           company_id?: string;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "favorites_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "favorites_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       list_items: {
         Row: {
@@ -264,7 +282,11 @@ export type Database = {
           added_by?: string | null;
           added_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "list_items_added_by_fkey"; columns: ["added_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "list_items_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "list_items_list_id_fkey"; columns: ["list_id"]; isOneToOne: false; referencedRelation: "lists"; referencedColumns: ["id"] },
+        ];
       };
       list_members: {
         Row: {
@@ -285,7 +307,10 @@ export type Database = {
           permission?: Database["public"]["Enums"]["list_permission"];
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "list_members_list_id_fkey"; columns: ["list_id"]; isOneToOne: false; referencedRelation: "lists"; referencedColumns: ["id"] },
+          { foreignKeyName: "list_members_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       lists: {
         Row: {
@@ -318,7 +343,9 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "lists_owner_id_fkey"; columns: ["owner_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       notes: {
         Row: {
@@ -345,7 +372,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "notes_author_id_fkey"; columns: ["author_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+          { foreignKeyName: "notes_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+        ];
       };
       profiles: {
         Row: {
@@ -396,7 +426,10 @@ export type Database = {
           was_saved?: boolean;
           was_contacted?: boolean;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "search_results_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "search_results_search_id_fkey"; columns: ["search_id"]; isOneToOne: false; referencedRelation: "searches"; referencedColumns: ["id"] },
+        ];
       };
       searches: {
         Row: {
@@ -444,7 +477,9 @@ export type Database = {
           created_at?: string;
           finished_at?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "searches_owner_id_fkey"; columns: ["owner_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
       source_usage: {
         Row: {
@@ -504,7 +539,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          { foreignKeyName: "tasks_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
+          { foreignKeyName: "tasks_owner_id_fkey"; columns: ["owner_id"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"] },
+        ];
       };
     };
     Views: {

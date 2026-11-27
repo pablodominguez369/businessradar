@@ -84,14 +84,16 @@ create trigger on_auth_user_created
 create table public.app_settings (
   id smallint primary key default 1 check (id = 1),
   scoring_weights jsonb not null default '{
-    "no_website": 30,
+    "no_website": 35,
     "outdated_website": 20,
-    "mobile_issues": 15,
+    "mobile_issues": 20,
     "no_https": 10,
+    "maintenance_need": 15,
     "ecommerce_need": 10,
-    "app_need": 5,
+    "app_need": 10,
+    "process_improvement": 5,
     "growth_signals": 5,
-    "contact_available": 5
+    "contact_available": 10
   }'::jsonb,
   sources jsonb not null default '{
     "osm_overpass": {"enabled": true},
@@ -117,6 +119,8 @@ create table public.companies (
 
   name text not null,
   sector text,
+  -- Internal sector catalog id (src/lib/domain/sectors.ts) used by the recommendation rules
+  sector_id text,
   address text,
   city text,
   province text,
