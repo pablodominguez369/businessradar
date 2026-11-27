@@ -1,36 +1,97 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Business Radar
 
-## Getting Started
+PWA instalable en español para descubrir negocios con necesidades digitales y gestionar prospectos comerciales.
 
-First, run the development server:
+Stack: Next.js 16 (App Router) + TypeScript, Tailwind CSS 4 + componentes estilo shadcn/ui, React Hook Form + Zod, Supabase (Postgres, Auth, RLS). Fases siguientes: TanStack Table, Recharts, Leaflet + OpenStreetMap, Ollama opcional.
+
+## Estado
+
+| Fase | Contenido | Estado |
+| --- | --- | --- |
+| 1 | Base: auth, activación de colaboradores, esquema + RLS, PWA, layout | ✅ |
+| 2 | Búsqueda (OSM), análisis web, puntuación, resultados tabla/tarjetas/mapa | ⏳ |
+| 3 | Ficha, propuestas, CRM, dashboard con gráficos | ⏳ |
+| 4 | Ajustes, usuarios, exportación CSV/Excel/PDF, copia de seguridad | ⏳ |
+
+## Puesta en marcha
+
+### 1. Dependencias
+
+```bash
+npm install
+```
+
+### 2. Supabase
+
+1. Crea un proyecto en Supabase (plan gratuito).
+2. Aplica la migración `supabase/migrations/20261127000000_init.sql`:
+   - Con la CLI: `npx supabase link --project-ref <ref>` y `npx supabase db push`
+   - O pega el archivo en el SQL Editor del panel.
+3. **Authentication → Sign In / Providers**: desactiva *Allow new users to sign up*. La app es solo por invitación.
+4. **Authentication → URL Configuration**: `Site URL` = URL de la app (en local `http://localhost:3000`) y añade `<URL>/**` a *Redirect URLs*.
+5. **Authentication → Email Templates → Invite user**: cambia el enlace por:
+
+   ```html
+   <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/activar">Activar mi cuenta</a>
+   ```
+
+6. Crea tu usuario administrador: **Authentication → Users → Add user → Create new user** (email + contraseña, marca *Auto Confirm User*). **El primer usuario creado en el proyecto se convierte en admin** automáticamente; el resto serán colaboradores.
+
+### 3. Variables de entorno
+
+```bash
+cp .env.example .env.local
+```
+
+| Variable | Dónde | Notas |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Cliente y servidor | Project Settings → API |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Cliente y servidor | Clave `sb_publishable_...` (o la `anon` antigua) |
+| `SUPABASE_SECRET_KEY` | **Solo servidor** | Clave `sb_secret_...` (o la `service_role` antigua). Nunca con prefijo `NEXT_PUBLIC_` |
+| `NEXT_PUBLIC_SITE_URL` | Cliente y servidor | URL pública, usada en las invitaciones |
+| `OSM_CONTACT_EMAIL` | Servidor | Contacto en el User-Agent hacia OpenStreetMap (lo exige su política) |
+
+### 4. Desarrollo
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+El service worker solo se registra en producción (`npm run build && npm start`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 5. Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Importa el repositorio en Vercel, añade las mismas variables de entorno (marca `SUPABASE_SECRET_KEY` como *Sensitive*) y actualiza `Site URL` / *Redirect URLs* en Supabase con el dominio de Vercel.
 
-## Learn More
+## Seguridad
 
-To learn more about Next.js, take a look at the following resources:
+- **RLS activado en todas las tablas.** Los permisos por lista y su caducidad se aplican en la base de datos (`can_view_company`, `can_edit_company`, `list_access`).
+- **Puntuación no editable**: el rol `authenticated` solo puede actualizar columnas CRM de `companies` (permisos por columna). Las inserciones y la puntuación las hace el servidor.
+- **Rol y activación**: los usuarios solo pueden editar su `full_name`; el cambio de rol lo hace el servidor tras comprobar que quien llama es admin.
+- `SUPABASE_SECRET_KEY` solo se importa en `src/lib/supabase/admin.ts`, marcado con `server-only`: si algún componente de cliente lo importa, el build falla.
+- Las invitaciones usan `auth.admin.inviteUserByEmail` desde `POST /api/admin/users` (solo admins).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Modelo de permisos
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Cada prospecto pertenece a quien lo encontró.
+- Los administradores ven y editan todo.
+- Los colaboradores ven los prospectos de las listas compartidas con ellos (`view`) y pueden actualizar etapas y notas si tienen permiso `edit`.
+- Si una lista tiene `expires_at` y ha caducado, sus miembros pierden el acceso; el propietario y los admins la siguen viendo para renovarla o borrarla.
 
-## Deploy on Vercel
+## Límites de los planes gratuitos (revisar periódicamente: pueden cambiar)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Servicio | Límite relevante | Dónde comprobarlo |
+| --- | --- | --- |
+| Supabase Free | 2 proyectos activos por organización; los proyectos se pausan tras un periodo de inactividad; cuotas de base de datos, almacenamiento y MAU limitadas | https://supabase.com/pricing |
+| Supabase Auth (SMTP incluido) | Límite muy bajo de emails por hora, pensado para pruebas. Para invitar a varios colaboradores configura un SMTP propio | https://supabase.com/docs/guides/auth/auth-smtp |
+| Vercel Hobby | Uso personal y **no comercial**; límites de duración de funciones y de ancho de banda | https://vercel.com/docs/limits |
+| OSM Nominatim | Máximo 1 petición por segundo, User-Agent identificativo, sin uso masivo | https://operations.osmfoundation.org/policies/nominatim/ |
+| OSM Overpass (instancia pública) | Uso justo; consultas pesadas pueden ser rechazadas o limitadas | https://wiki.openstreetmap.org/wiki/Overpass_API |
+| Teselas de mapa OSM | Atribución obligatoria; sin uso intensivo | https://operations.osmfoundation.org/policies/tiles/ |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Riesgos conocidos
+
+- Las fuentes gratuitas tienen cobertura irregular: **no se garantiza un mínimo de resultados por búsqueda**.
+- La detección de necesidades digitales es una inferencia a partir de señales públicas; la app distingue *hechos* de *inferencias*.
+- Google Maps/Places no se usa: requiere facturación y su extracción automatizada incumple sus condiciones.
+- Ollama solo es accesible desde el navegador del equipo donde se ejecuta (no desde Vercel). Si no está disponible, se usan plantillas y reglas.
