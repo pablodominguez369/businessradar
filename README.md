@@ -2,16 +2,16 @@
 
 PWA instalable en español para descubrir negocios con necesidades digitales y gestionar prospectos comerciales.
 
-Stack: Next.js 16 (App Router) + TypeScript, Tailwind CSS 4 + componentes estilo shadcn/ui, React Hook Form + Zod, Supabase (Postgres, Auth, RLS). Fases siguientes: TanStack Table, Recharts, Leaflet + OpenStreetMap, Ollama opcional.
+Stack: Next.js 16 (App Router) + TypeScript, Tailwind CSS 4 + componentes estilo shadcn/ui, React Hook Form + Zod, TanStack Table, Recharts, Leaflet + OpenStreetMap, Supabase (Postgres, Auth, RLS), Ollama opcional.
 
 ## Estado
 
 | Fase | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Base: auth, activación de colaboradores, esquema + RLS, PWA, layout | ✅ |
-| 2 | Búsqueda (OSM), análisis web, puntuación, resultados tabla/tarjetas/mapa | ⏳ |
-| 3 | Ficha, propuestas, CRM, dashboard con gráficos | ⏳ |
-| 4 | Ajustes, usuarios, exportación CSV/Excel/PDF, copia de seguridad | ⏳ |
+| 2 | Búsqueda (OSM), análisis web, puntuación, resultados tabla/tarjetas/mapa | ✅ (fuentes OSM sin probar en vivo) |
+| 3 | Ficha, propuestas, CRM, dashboard con gráficos | ✅ |
+| 4 | Ajustes, usuarios, exportación CSV/Excel/PDF, copia de seguridad | ✅ |
 
 ## Puesta en marcha
 
@@ -58,6 +58,32 @@ npm run dev
 ```
 
 El service worker solo se registra en producción (`npm run build && npm start`).
+
+Comprobaciones:
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+```
+
+### IA local (opcional, Ollama)
+
+La app llama a Ollama **desde el navegador** de quien redacta la propuesta, nunca desde el servidor. En ese equipo:
+
+```bash
+ollama pull llama3.1:8b
+OLLAMA_ORIGINS="https://tu-dominio.vercel.app,http://localhost:3000" ollama serve
+```
+
+Después, en **Ajustes → IA local**, activa la opción, indica la URL (`http://localhost:11434`) y el modelo, y pulsa *Probar conexión*. Algunos navegadores (Chrome) pueden bloquear peticiones de una web pública a `localhost` (Private Network Access); si ocurre, la propuesta se genera con plantillas y reglas.
+
+### Exportación y copia de seguridad
+
+- CSV (separador `;`, UTF-8 con BOM para Excel) y Excel: `/api/export?format=csv|xlsx&scope=all|saved|list:<id>|search:<id>`.
+- PDF: se genera en el navegador con gráficos vectoriales, tabla resumen y una ficha por empresa.
+- Copia de seguridad JSON: todas las tablas visibles para tu cuenta (el administrador incluye perfiles y consumo de fuentes). Todo pasa por RLS.
+- `exceljs` arrastra un aviso moderado de `npm audit` sobre `uuid`; no afecta a este uso (no se generan UUID con buffers externos).
 
 ### 5. Vercel
 

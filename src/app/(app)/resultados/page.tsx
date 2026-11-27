@@ -7,21 +7,13 @@ import { PageHeader } from "@/components/layout/page-header";
 import { ResultsView, type SearchSummary } from "@/components/results/results-view";
 import { SearchPicker } from "@/components/results/search-picker";
 import { requireUser } from "@/lib/auth";
-import { SECTOR_BY_ID } from "@/lib/domain/sectors";
-import { ZONE_PRESETS } from "@/lib/domain/zones";
+import { searchLabel } from "@/lib/search/labels";
 import { toResultRow } from "@/lib/search/results";
 import type { SearchRequest } from "@/lib/search/schema";
 import type { SourceId } from "@/lib/sources/catalog";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Resultados" };
-
-function shortLabel(params: SearchRequest, createdAt: string) {
-  const zone = ZONE_PRESETS.find((preset) => preset.id === params.zone.presetId)?.label ?? params.zone.place ?? "Zona";
-  const sectors = params.sectorIds.map((id) => SECTOR_BY_ID[id]?.label.split(" (")[0] ?? id).join(", ");
-  const date = new Date(createdAt).toLocaleDateString("es-ES", { day: "2-digit", month: "short" });
-  return `${date} · ${zone} · ${sectors}`;
-}
 
 export default async function ResultadosPage({ searchParams }: PageProps<"/resultados">) {
   const user = await requireUser();
@@ -96,7 +88,7 @@ export default async function ResultadosPage({ searchParams }: PageProps<"/resul
               currentId={current.id}
               options={searches.map((search) => ({
                 id: search.id,
-                label: shortLabel(search.params as unknown as SearchRequest, search.created_at),
+                label: searchLabel(search.params as unknown as SearchRequest, search.created_at),
               }))}
             />
             <Button asChild variant="outline">

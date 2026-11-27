@@ -240,3 +240,16 @@ describe("proposals", async () => {
     expect(mailtoHref("a@b.es", "Hola equipo", "x y")).toBe("mailto:a%40b.es?subject=Hola%20equipo&body=x%20y");
   });
 });
+
+describe("csv export", async () => {
+  const { toCsv } = await import("@/lib/export/records");
+  it("escapes separators and neutralizes formulas", () => {
+    const record = Object.fromEntries(
+      ["name", "sector", "address", "city", "province", "lat", "lng", "phone", "email", "website", "socials", "score", "confidence", "facts", "inferences", "services", "stage", "saved", "verified", "unverified", "source", "checkedAt"].map((key) => [key, null]),
+    ) as never as Parameters<typeof toCsv>[0][number];
+    const csv = toCsv([{ ...record, name: 'Bar "La; Plaza"', phone: "=HYPERLINK(1)" }]);
+    expect(csv.startsWith("﻿Nombre;")).toBe(true);
+    expect(csv).toContain('"Bar ""La; Plaza"""');
+    expect(csv).toContain("'=HYPERLINK(1)");
+  });
+});
