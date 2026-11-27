@@ -215,3 +215,28 @@ describe("buildOverpassQuery", () => {
     expect(query).toContain('nwr["shop"]["name"](area.searchArea);');
   });
 });
+
+describe("proposals", async () => {
+  const { buildProposal, mailtoHref } = await import("@/lib/proposals/template");
+  it("words inferences as impressions and includes every section", () => {
+    const { subject, body } = buildProposal({
+      companyName: "Café X",
+      sector: "Cafetería",
+      city: "Jerez",
+      service: "ui_ux_redesign",
+      signals: [
+        { code: "no_https", label: "Sin HTTPS", kind: "fact", evidence: "", source: "", strength: 1 },
+        { code: "outdated_website", label: "Web desactualizada", kind: "inference", evidence: "", source: "", strength: 0.6 },
+      ],
+    });
+    expect(subject).toContain("Café X");
+    expect(body).toContain("he comprobado que su web no usa conexión segura (HTTPS)");
+    expect(body).toContain("me ha parecido que su web lleva tiempo sin actualizarse");
+    expect(body).toContain("Lo que ganarían");
+    expect(body).toContain("Idea inicial");
+    expect(body).toMatch(/hablamos 15 minutos/);
+  });
+  it("builds a mailto link without '+' for spaces", () => {
+    expect(mailtoHref("a@b.es", "Hola equipo", "x y")).toBe("mailto:a%40b.es?subject=Hola%20equipo&body=x%20y");
+  });
+});
