@@ -1,15 +1,31 @@
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/layout/coming-soon";
 import { PageHeader } from "@/components/layout/page-header";
+import { SearchForm } from "@/components/search/search-form";
+import { requireUser } from "@/lib/auth";
+import type { SourceInfo } from "@/lib/search/client-types";
+import { getTodayUsage, loadSettings } from "@/lib/search/pipeline";
+import { SOURCES, SOURCE_IDS } from "@/lib/sources/catalog";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Buscar" };
 
-export default function BuscarPage() {
+export default async function BuscarPage() {
+  await requireUser();
+  // Settings and usage counters are global; read them server-side (the user is already authenticated).
+  const admin = createAdminClient();
+  const [settings, usage] = await Promise.all([loadSettings(admin), getTodayUsage(admin)]);
+  const sources: SourceInfo[] = SOURCE_IDS.map((id) => ({
+    id,
+    ...SOURCES[id],
+    enabled: settings.sources[id].enabled,
+    usedToday: usage[id] ?? 0,
+  }));
+
   return (
     <>
-      <PageHeader title="Buscar" description="Búsqueda manual de prospectos en las zonas que elijas." />
-      <ComingSoon phase={2} items={["Búsqueda rápida: zona, sector, cantidad objetivo y servicios", "Búsqueda avanzada con fuentes, radio, puntuación y filtros", "Límites y consumo estimado de cada fuente antes de buscar", "Parada y confirmación si una fuente falla o alcanza su límite"]} />
+      <PageHeader title="Buscar" description="Búsqueda manual de prospectos. Nunca se ejecutan búsquedas automáticas." />
+      <SearchForm sources={sources} />
     </>
   );
 }
