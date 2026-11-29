@@ -29,9 +29,13 @@ export function SearchProgress({
   if (state.phase === "querying" || state.phase === "analyzing") {
     const label =
       state.phase === "querying"
-        ? "Consultando OpenStreetMap…"
+        ? {
+            planning: "Localizando la zona…",
+            overpass: "Consultando negocios en OpenStreetMap desde tu navegador…",
+            saving: "Puntuando y guardando prospectos…",
+          }[state.step ?? "planning"]
         : `Analizando webs oficiales · ${state.done} de ${state.total}`;
-    const value = state.phase === "querying" ? 15 : 15 + (85 * state.done) / Math.max(1, state.total);
+    const value = state.phase === "querying" ? { planning: 5, overpass: 10, saving: 15 }[state.step ?? "planning"] : 15 + (85 * state.done) / Math.max(1, state.total);
     return (
       <div className="grid gap-3 rounded-xl border bg-card p-4" aria-live="polite">
         <div className="flex items-center justify-between gap-3 text-sm">

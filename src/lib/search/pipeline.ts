@@ -10,14 +10,14 @@ import { estimateUsage, normalizeSourcesConfig, SOURCES, type SourceId } from "@
 import { describeSourceError, SourceError } from "@/lib/sources/errors";
 import { geocodeZone } from "@/lib/sources/nominatim";
 import { mapOsmElement, type CompanyDraft } from "@/lib/sources/osm-mapper";
-import { queryBusinesses, type OverpassArea } from "@/lib/sources/overpass";
+import { buildOverpassQuery, type OverpassArea } from "@/lib/sources/overpass";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
 import { fetchWebsite } from "@/lib/sources/website-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, TablesInsert } from "@/lib/supabase/database.types";
 import { domainKey, findDuplicate, phoneKey, type ExistingCompany } from "./dedupe";
 import { evaluateCompany, mergeWebsiteAnalysis } from "./evaluate";
-import type { SearchRequest } from "./schema";
+import type { OverpassPayload, SearchRequest } from "./schema";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -271,38 +271,61 @@ function hasLocationAndContact(draft: CompanyDraft) {
   return Boolean(draft.name) && location && contact;
 }
 
-async function collectDrafts(
-  request: SearchRequest,
-  enabled: SourceId[],
-  usage: Partial<Record<SourceId, number>>,
-  radiusFactor: number,
-) {
+function assertSourcesUsable(enabled: SourceId[], usage: Partial<Record<SourceId, number>>) {
   for (const source of ["osm_nominatim", "osm_overpass"] as const) {
     if (!enabled.includes(source)) {
       throw new SourceError(source, "unavailable", "la fuente está desactivada en Ajustes");
     }
     assertWithinDailyLimit(source, usage[source] ?? 0, 1);
   }
+}
 
-  const { area, label } = await resolveArea(request.zone, radiusFactor);
-  const sectors = sectorsOf(request.sectorIds);
-  // Fetch extra elements: some will be incomplete or duplicates.
-  const elements = await queryBusinesses(
-    sectors.flatMap((sector) => sector.filters),
-    area,
-    Math.min(1500, request.targetCount * 3),
+export type OverpassPlan =
+  | { status: "overpass_required"; query: string; label: string }
+  | { status: "stopped"; searchId: null; source: SourceId; reason: string; found: 0 };
+
+/**
+ * Step 1 of a search: checks sources and limits, geocodes the zone (Nominatim works from the server)
+ * and builds the Overpass query that the browser will run. Nothing is saved yet.
+ */
+export async function planOverpass(request: SearchRequest, radiusFactor = 1): Promise<OverpassPlan> {
+  const admin = createAdminClient();
+  const settings = await loadSettings(admin);
+  const enabled = (request.sources ?? (Object.keys(settings.sources) as SourceId[])).filter(
+    (source) => settings.sources[source]?.enabled,
   );
+  try {
+    assertSourcesUsable(enabled, await getTodayUsage(admin));
+    const { area, label } = await resolveArea(request.zone, radiusFactor);
+    await addUsage(admin, { osm_nominatim: 1 });
+    const sectors = sectorsOf(request.sectorIds);
+    // Ask for extra elements: some will be incomplete or duplicates.
+    const query = buildOverpassQuery(
+      sectors.flatMap((sector) => sector.filters),
+      area,
+      Math.min(1500, request.targetCount * 3),
+    );
+    return { status: "overpass_required", query, label };
+  } catch (error) {
+    if (error instanceof SourceError) {
+      return { status: "stopped", searchId: null, source: error.source, reason: describeSourceError(error), found: 0 };
+    }
+    throw error;
+  }
+}
 
+function collectDrafts(request: SearchRequest, overpass: OverpassPayload) {
+  const sectors = sectorsOf(request.sectorIds);
   const checkedAt = new Date().toISOString();
   const seen = new Set<string>();
   const drafts: CompanyDraft[] = [];
-  for (const element of elements) {
+  for (const element of overpass.elements) {
     const draft = mapOsmElement(element, sectors, checkedAt);
     if (!draft || seen.has(draft.source_ref)) continue;
     seen.add(draft.source_ref);
     drafts.push(draft);
   }
-  return { drafts, label };
+  return { drafts, label: overpass.label };
 }
 
 /** Picks up to `target` complete prospects (best preliminary score first) and up to `target` incomplete ones. */
@@ -318,7 +341,8 @@ function selectDrafts(drafts: CompanyDraft[], target: number, weights: ScoringWe
 export async function runSearch(
   user: CurrentUser,
   request: SearchRequest,
-  options: { existingSearchId?: string; radiusFactor?: number; excludeCompanyIds?: string[] } = {},
+  overpass: OverpassPayload,
+  options: { existingSearchId?: string; excludeCompanyIds?: string[] } = {},
 ): Promise<SearchOutcome> {
   const admin = createAdminClient();
   const settings = await loadSettings(admin);
@@ -348,8 +372,9 @@ export async function runSearch(
   }
 
   try {
-    const { drafts, label } = await collectDrafts(request, enabled, usage, options.radiusFactor ?? 1);
-    await addUsage(admin, { osm_nominatim: 1, osm_overpass: 1 });
+    assertSourcesUsable(enabled, usage);
+    const { drafts, label } = collectDrafts(request, overpass);
+    await addUsage(admin, { osm_overpass: 1 });
 
     const { complete, incomplete } = selectDrafts(drafts, request.targetCount, settings.weights, request.services);
     const persisted = await persistDrafts(admin, user, [...complete, ...incomplete], settings.weights, request.services);

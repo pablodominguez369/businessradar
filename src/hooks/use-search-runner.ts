@@ -4,12 +4,13 @@ import { useCallback, useRef, useState } from "react";
 
 import type { SearchApiOutcome } from "@/lib/search/client-types";
 import type { SourceId } from "@/lib/sources/catalog";
+import { runOverpassInBrowser } from "@/lib/sources/overpass-client";
 
 const BATCH_SIZE = 6;
 
 export type RunnerState =
   | { phase: "idle" }
-  | { phase: "querying" }
+  | { phase: "querying"; step?: "planning" | "overpass" | "saving" }
   | { phase: "analyzing"; searchId: string; done: number; total: number; notices: string[] }
   | { phase: "stopped"; searchId: string | null; source: SourceId; reason: string; found: number; pending?: string[] }
   | { phase: "done"; searchId: string; found: number; incomplete: number; shortfall: number; notices: string[] }
@@ -82,7 +83,7 @@ export function useSearchRunner() {
         setState({ phase: "stopped", searchId: outcome.searchId, source: outcome.source, reason: outcome.reason, found: outcome.found });
         return;
       }
-      if (!("status" in outcome) || status >= 400) {
+      if (!("status" in outcome) || status >= 400 || outcome.status === "overpass_required") {
         setState({ phase: "error", message: ("error" in outcome && outcome.error) || `Error HTTP ${status}` });
         return;
       }
@@ -101,13 +102,38 @@ export function useSearchRunner() {
     [analyze],
   );
 
-  const start = useCallback(
-    async (request: unknown) => {
+  /**
+   * Two-call protocol: the server geocodes and builds the Overpass query, the browser runs it
+   * (Overpass does not answer Vercel's servers) and sends the elements back to be scored and saved.
+   */
+  const runWithOverpass = useCallback(
+    async (url: string, body: Record<string, unknown>) => {
       cancelled.current = false;
-      setState({ phase: "querying" });
+      setState({ phase: "querying", step: "planning" });
       try {
-        const { status, data } = await postJson<SearchApiOutcome | { error?: string }>("/api/searches", request);
-        await handleOutcome(status, data);
+        const plan = await postJson<SearchApiOutcome | { error?: string }>(url, body);
+        if (!("status" in plan.data) || plan.data.status !== "overpass_required") {
+          await handleOutcome(plan.status, plan.data);
+          return;
+        }
+
+        setState({ phase: "querying", step: "overpass" });
+        const result = await runOverpassInBrowser(plan.data.query);
+        if (cancelled.current) {
+          setState({ phase: "idle" });
+          return;
+        }
+        if (!result.ok) {
+          setState({ phase: "stopped", searchId: null, source: "osm_overpass", reason: result.reason, found: 0 });
+          return;
+        }
+
+        setState({ phase: "querying", step: "saving" });
+        const saved = await postJson<SearchApiOutcome | { error?: string }>(url, {
+          ...body,
+          overpass: { label: plan.data.label, elements: result.elements },
+        });
+        await handleOutcome(saved.status, saved.data);
       } catch {
         setState({ phase: "error", message: "No se pudo conectar con el servidor" });
       }
@@ -115,21 +141,12 @@ export function useSearchRunner() {
     [handleOutcome],
   );
 
+  const start = useCallback((request: Record<string, unknown>) => runWithOverpass("/api/searches", request), [runWithOverpass]);
+
   const expand = useCallback(
-    async (searchId: string, body: { radiusFactor: number; extraSectorIds: string[] }) => {
-      cancelled.current = false;
-      setState({ phase: "querying" });
-      try {
-        const { status, data } = await postJson<SearchApiOutcome | { error?: string }>(`/api/searches/${searchId}/expand`, {
-          ...body,
-          confirmed: true,
-        });
-        await handleOutcome(status, data);
-      } catch {
-        setState({ phase: "error", message: "No se pudo conectar con el servidor" });
-      }
-    },
-    [handleOutcome],
+    (searchId: string, body: { radiusFactor: number; extraSectorIds: string[] }) =>
+      runWithOverpass(`/api/searches/${searchId}/expand`, { ...body, confirmed: true }),
+    [runWithOverpass],
   );
 
   /** Continue analyzing the websites that were pending when the run stopped. */

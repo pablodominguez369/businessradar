@@ -119,5 +119,6 @@ Importa el repositorio en Vercel, añade las mismas variables de entorno (marca 
 
 - Las fuentes gratuitas tienen cobertura irregular: **no se garantiza un mínimo de resultados por búsqueda**.
 - La detección de necesidades digitales es una inferencia a partir de señales públicas; la app distingue *hechos* de *inferencias*.
+- Las instancias públicas de Overpass no responden a las funciones de Vercel (IPs de nube). Por eso el servidor geocodifica la zona y construye la consulta, el **navegador** la lanza a Overpass (`src/lib/sources/overpass-client.ts`) y devuelve los resultados al servidor, que los valida (Zod, máximo 1500 elementos), puntúa y guarda como prospectos del propio usuario.
 - Google Maps/Places no se usa: requiere facturación y su extracción automatizada incumple sus condiciones.
 - Ollama solo es accesible desde el navegador del equipo donde se ejecuta (no desde Vercel). Si no está disponible, se usan plantillas y reglas.
