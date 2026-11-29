@@ -47,9 +47,9 @@ export function buildOverpassQuery(filters: OsmTagFilter[], area: OverpassArea, 
   }
 
   const body = filters.map((filter) => selector(filter, scope)).join("\n  ");
-  // The box is ~27% larger than the circle: ask for proportionally more elements.
-  const requested = area.kind === "radius" ? Math.ceil(limit * 1.3) : limit;
-  return `[out:json][timeout:60];\n${header}(\n  ${body}\n);\nout tags center qt ${Math.max(1, Math.min(requested, 1500))};`;
+  // No "qt" ordering: with a limit it returns one corner of the area first. Elements come in id order
+  // and the server ranks them by score before keeping the requested amount.
+  return `[out:json][timeout:60];\n${header}(\n  ${body}\n);\nout tags center ${Math.max(1, Math.min(limit, 1500))};`;
 }
 
 const KM_PER_DEGREE_LAT = 111.32;

@@ -208,8 +208,7 @@ describe("buildOverpassQuery", () => {
     expect(query).toMatch(/nwr\["amenity"~"\^\(restaurant\|cafe\|bar\|pub\|fast_food\|ice_cream\)\$"\]\["name"\]\(36\.5452\d+,-6\.2980\d+,36\.8147\d+,-5\.9619\d+\);/);
     expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.7, -6.1)).toBe(true);
     expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.81, -5.97)).toBe(false);
-    // 300 requested x 1.3 because the box is larger than the circle
-    expect(query).toContain("out tags center qt 390;");
+    expect(query).toContain("out tags center 300;");
   });
 
   it("builds an area query", () => {

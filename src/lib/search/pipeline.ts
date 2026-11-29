@@ -299,11 +299,11 @@ export async function planOverpass(request: SearchRequest, radiusFactor = 1): Pr
     const { area, label } = await resolveArea(request.zone, radiusFactor);
     await addUsage(admin, { osm_nominatim: 1 });
     const sectors = sectorsOf(request.sectorIds);
-    // Ask for extra elements: some will be incomplete or duplicates.
+    // Ask for many more elements than needed: the best-scored ones are kept, the rest are dropped.
     const query = buildOverpassQuery(
       sectors.flatMap((sector) => sector.filters),
       area,
-      Math.min(1500, request.targetCount * 3),
+      Math.min(1500, Math.max(300, request.targetCount * 10)),
     );
     const radius = area.kind === "radius" ? { lat: area.lat, lng: area.lng, radiusKm: area.radiusKm } : undefined;
     return { status: "overpass_required", query, label, radius };
