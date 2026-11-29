@@ -24,12 +24,12 @@ npm install
 ### 2. Supabase
 
 1. Crea un proyecto en Supabase (plan gratuito).
-2. Aplica la migración `supabase/migrations/20261127000000_init.sql`:
+2. Aplica las migraciones de `supabase/migrations/` en orden:
    - Con la CLI: `npx supabase link --project-ref <ref>` y `npx supabase db push`
    - O pega el archivo en el SQL Editor del panel.
 3. **Authentication → Sign In / Providers**: desactiva *Allow new users to sign up*. La app es solo por invitación.
 4. **Authentication → URL Configuration**: `Site URL` = URL de la app (en local `http://localhost:3000`) y añade `<URL>/**` a *Redirect URLs*.
-5. **Authentication → Email Templates → Invite user**: cambia el enlace por:
+5. **Authentication → Emails → SMTP Settings**: configura un SMTP propio (p. ej. Resend o Brevo). Sin él, Supabase no deja editar las plantillas y solo envía correos a miembros de tu organización, así que no podrás invitar colaboradores. Después, en **Emails → Templates → Invite user**, cambia el enlace por:
 
    ```html
    <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/activar">Activar mi cuenta</a>
