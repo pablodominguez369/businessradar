@@ -33,6 +33,14 @@ export async function fetchWithTimeout(
     if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
       throw new SourceError(source, "timeout", `sin respuesta en ${Math.round(timeoutMs / 1000)} s`);
     }
-    throw new SourceError(source, "unavailable", error instanceof Error ? error.message : "error de red");
+    throw new SourceError(source, "unavailable", describeNetworkError(error));
   }
+}
+
+/** Node's fetch hides the real reason ("fetch failed") in error.cause; surface its code for diagnosis. */
+function describeNetworkError(error: unknown) {
+  if (!(error instanceof Error)) return "error de red";
+  const cause = (error as Error & { cause?: { code?: string; message?: string } }).cause;
+  const detail = cause?.code ?? cause?.message;
+  return detail ? `${error.message} (${detail})` : error.message;
 }
