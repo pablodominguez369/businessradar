@@ -67,6 +67,7 @@ export async function queryBusinesses(filters: OsmTagFilter[], area: OverpassAre
   const body = new URLSearchParams({ data: query }).toString();
   const startedAt = Date.now();
   let lastError: SourceError | null = null;
+  const attempts: string[] = [];
   let response: Response | null = null;
 
   for (const endpoint of ENDPOINTS) {
@@ -83,15 +84,18 @@ export async function queryBusinesses(filters: OsmTagFilter[], area: OverpassAre
         response = candidate;
         break;
       }
-      lastError = new SourceError("osm_overpass", "bad_response", `HTTP ${candidate.status} en ${new URL(endpoint).host}`);
+      lastError = new SourceError("osm_overpass", "bad_response", `HTTP ${candidate.status}`);
+      attempts.push(`${new URL(endpoint).host}: HTTP ${candidate.status}`);
     } catch (error) {
       if (!(error instanceof SourceError)) throw error;
-      lastError = new SourceError("osm_overpass", error.code, `${error.message} en ${new URL(endpoint).host}`);
+      lastError = error;
+      attempts.push(`${new URL(endpoint).host}: ${error.message}`);
     }
   }
 
   if (!response) {
-    throw lastError ?? new SourceError("osm_overpass", "timeout", "sin respuesta de ninguna instancia");
+    const detail = attempts.length ? attempts.join(" · ") : "sin tiempo para consultar ninguna instancia";
+    throw new SourceError("osm_overpass", lastError?.code ?? "timeout", detail);
   }
 
   const json = (await response.json()) as { elements?: OsmElement[]; remark?: string };
