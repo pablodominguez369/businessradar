@@ -16,11 +16,23 @@ export const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
 ];
 
-const PER_ENDPOINT_MS = 70_000;
+const PER_ENDPOINT_MS = 40_000;
+// Overpass asks clients to retry with exponential backoff when it is at capacity (HTTP 502/504/429).
+const BACKOFF_MS = [5_000, 15_000];
 
 export type OverpassClientResult = { ok: true; elements: OsmElement[] } | { ok: false; reason: string };
 
 export async function runOverpassInBrowser(query: string): Promise<OverpassClientResult> {
+  let last: OverpassClientResult = { ok: false, reason: "" };
+  for (let round = 0; round <= BACKOFF_MS.length; round++) {
+    if (round > 0) await new Promise((resolve) => setTimeout(resolve, BACKOFF_MS[round - 1]));
+    last = await tryAllEndpoints(query);
+    if (last.ok) return last;
+  }
+  return last;
+}
+
+async function tryAllEndpoints(query: string): Promise<OverpassClientResult> {
   const attempts: string[] = [];
   for (const endpoint of OVERPASS_ENDPOINTS) {
     const host = new URL(endpoint).host;
@@ -43,7 +55,7 @@ export async function runOverpassInBrowser(query: string): Promise<OverpassClien
       return { ok: true, elements: json.elements ?? [] };
     } catch (error) {
       const timedOut = error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
-      attempts.push(`${host}: ${timedOut ? `sin respuesta en ${PER_ENDPOINT_MS / 1000} s` : "no se pudo conectar"}`);
+      attempts.push(`${host}: ${timedOut ? `sin respuesta en ${PER_ENDPOINT_MS / 1000} s` : "no se pudo conectar (servidor saturado o bloqueado)"}`);
     }
   }
   return { ok: false, reason: `Ninguna instancia de Overpass respondió. ${attempts.join(" · ")}` };
