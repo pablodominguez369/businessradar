@@ -34,7 +34,10 @@ export function buildOverpassQuery(filters: OsmTagFilter[], area: OverpassArea, 
   let header = "";
   let scope = "";
   if (area.kind === "radius") {
-    scope = `(around:${Math.round(area.radiusKm * 1000)},${area.lat.toFixed(6)},${area.lng.toFixed(6)})`;
+    // A bounding box uses Overpass' spatial index and answers much faster than (around:...).
+    // The server later drops the elements in the corners, outside the radius (see withinRadius).
+    const [south, north, west, east] = radiusToBbox(area.lat, area.lng, area.radiusKm);
+    scope = `(${south.toFixed(6)},${west.toFixed(6)},${north.toFixed(6)},${east.toFixed(6)})`;
   } else if (area.kind === "area") {
     header = `area(id:${area.areaId})->.searchArea;\n`;
     scope = "(area.searchArea)";
@@ -44,5 +47,25 @@ export function buildOverpassQuery(filters: OsmTagFilter[], area: OverpassArea, 
   }
 
   const body = filters.map((filter) => selector(filter, scope)).join("\n  ");
-  return `[out:json][timeout:60];\n${header}(\n  ${body}\n);\nout tags center qt ${Math.max(1, Math.min(limit, 1500))};`;
+  // The box is ~27% larger than the circle: ask for proportionally more elements.
+  const requested = area.kind === "radius" ? Math.ceil(limit * 1.3) : limit;
+  return `[out:json][timeout:60];\n${header}(\n  ${body}\n);\nout tags center qt ${Math.max(1, Math.min(requested, 1500))};`;
+}
+
+const KM_PER_DEGREE_LAT = 111.32;
+
+/** [south, north, west, east] of the square that contains the circle. */
+export function radiusToBbox(lat: number, lng: number, radiusKm: number): [number, number, number, number] {
+  const dLat = radiusKm / KM_PER_DEGREE_LAT;
+  const dLng = radiusKm / (KM_PER_DEGREE_LAT * Math.max(0.01, Math.cos((lat * Math.PI) / 180)));
+  return [lat - dLat, lat + dLat, lng - dLng, lng + dLng];
+}
+
+/** Haversine distance check, used to trim the bounding-box results back to the circle. */
+export function withinRadius(center: { lat: number; lng: number; radiusKm: number }, lat: number, lng: number) {
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRad(lat - center.lat);
+  const dLng = toRad(lng - center.lng);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(center.lat)) * Math.cos(toRad(lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) <= center.radiusKm;
 }

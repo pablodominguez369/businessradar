@@ -6,7 +6,7 @@ import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import { recommendServices } from "@/lib/scoring/recommend";
 import { mapOsmElement } from "@/lib/sources/osm-mapper";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
-import { buildOverpassQuery } from "@/lib/sources/overpass";
+import { buildOverpassQuery, withinRadius } from "@/lib/sources/overpass";
 import { domainKey, findDuplicate, nameKey, nameSimilarity, phoneKey } from "@/lib/search/dedupe";
 import { evaluateCompany, mergeWebsiteAnalysis } from "@/lib/search/evaluate";
 
@@ -205,8 +205,11 @@ describe("evaluate + merge", () => {
 describe("buildOverpassQuery", () => {
   it("builds a radius query with a result limit", () => {
     const query = buildOverpassQuery(SECTOR_BY_ID.hospitality.filters, { kind: "radius", lat: 36.68, lng: -6.13, radiusKm: 15 }, 300);
-    expect(query).toContain('nwr["amenity"~"^(restaurant|cafe|bar|pub|fast_food|ice_cream)$"]["name"](around:15000,36.680000,-6.130000);');
-    expect(query).toContain("out tags center qt 300;");
+    expect(query).toMatch(/nwr\["amenity"~"\^\(restaurant\|cafe\|bar\|pub\|fast_food\|ice_cream\)\$"\]\["name"\]\(36\.5452\d+,-6\.2980\d+,36\.8147\d+,-5\.9619\d+\);/);
+    expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.7, -6.1)).toBe(true);
+    expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.81, -5.97)).toBe(false);
+    // 300 requested x 1.3 because the box is larger than the circle
+    expect(query).toContain("out tags center qt 390;");
   });
 
   it("builds an area query", () => {

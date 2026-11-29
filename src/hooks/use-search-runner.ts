@@ -131,7 +131,7 @@ export function useSearchRunner() {
         setState({ phase: "querying", step: "saving" });
         const saved = await postJson<SearchApiOutcome | { error?: string }>(url, {
           ...body,
-          overpass: { label: plan.data.label, elements: result.elements },
+          overpass: { label: plan.data.label, elements: result.elements, radius: plan.data.radius },
         });
         await handleOutcome(saved.status, saved.data);
       } catch {

@@ -10,7 +10,7 @@ import { estimateUsage, normalizeSourcesConfig, SOURCES, type SourceId } from "@
 import { describeSourceError, SourceError } from "@/lib/sources/errors";
 import { geocodeZone } from "@/lib/sources/nominatim";
 import { mapOsmElement, type CompanyDraft } from "@/lib/sources/osm-mapper";
-import { buildOverpassQuery, type OverpassArea } from "@/lib/sources/overpass";
+import { buildOverpassQuery, withinRadius, type OverpassArea } from "@/lib/sources/overpass";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
 import { fetchWebsite } from "@/lib/sources/website-check";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -281,7 +281,7 @@ function assertSourcesUsable(enabled: SourceId[], usage: Partial<Record<SourceId
 }
 
 export type OverpassPlan =
-  | { status: "overpass_required"; query: string; label: string }
+  | { status: "overpass_required"; query: string; label: string; radius?: { lat: number; lng: number; radiusKm: number } }
   | { status: "stopped"; searchId: null; source: SourceId; reason: string; found: 0 };
 
 /**
@@ -305,7 +305,8 @@ export async function planOverpass(request: SearchRequest, radiusFactor = 1): Pr
       area,
       Math.min(1500, request.targetCount * 3),
     );
-    return { status: "overpass_required", query, label };
+    const radius = area.kind === "radius" ? { lat: area.lat, lng: area.lng, radiusKm: area.radiusKm } : undefined;
+    return { status: "overpass_required", query, label, radius };
   } catch (error) {
     if (error instanceof SourceError) {
       return { status: "stopped", searchId: null, source: error.source, reason: describeSourceError(error), found: 0 };
@@ -322,6 +323,7 @@ function collectDrafts(request: SearchRequest, overpass: OverpassPayload) {
   for (const element of overpass.elements) {
     const draft = mapOsmElement(element, sectors, checkedAt);
     if (!draft || seen.has(draft.source_ref)) continue;
+    if (overpass.radius && draft.lat !== null && draft.lng !== null && !withinRadius(overpass.radius, draft.lat, draft.lng)) continue;
     seen.add(draft.source_ref);
     drafts.push(draft);
   }

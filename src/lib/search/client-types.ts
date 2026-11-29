@@ -23,6 +23,7 @@ export type SearchApiOutcome =
       status: "overpass_required";
       query: string;
       label: string;
+      radius?: { lat: number; lng: number; radiusKm: number };
     };
 
 export type SourceInfo = {
