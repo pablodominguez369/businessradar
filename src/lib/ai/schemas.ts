@@ -35,6 +35,11 @@ export const mockupContentSchema = z.object({
     .transform((items) => items.slice(0, 6)),
   cta_label: text(30).catch("Contactar"),
   cta_hint: text(140).catch(""),
+  /** English prompts for the image generator: realistic photos of this kind of business, no text or logos. */
+  image_prompts: z
+    .array(text(400))
+    .catch([])
+    .transform((items) => items.filter(Boolean).slice(0, 4)),
 });
 
 export type MockupContent = z.infer<typeof mockupContentSchema>;

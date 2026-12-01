@@ -54,12 +54,28 @@ export function MockupDialog({
     if (response.ok) setHtml(await response.text());
   };
 
+  const runGeneration = async () => {
+    await call(`/api/companies/${companyId}/mockup`, { method: "POST" });
+    setExists(true);
+    await loadPreview();
+    const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
+    setBrand(data.brand);
+  };
+
   const openDialog = () => {
     setOpen(true);
     void step("Cargando…", async () => {
       const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
       setBrand(data.brand);
-      if (exists) await loadPreview();
+      if (exists) {
+        await loadPreview();
+        return;
+      }
+      // First open: build the whole simulation automatically (brand, texts and photos).
+      if (canEdit && aiConfigured) {
+        setBusy("La IA está creando la web y sus fotos… (hasta 1 minuto)");
+        await runGeneration();
+      }
     });
   };
 
@@ -80,14 +96,7 @@ export function MockupDialog({
       }
     });
 
-  const generate = () =>
-    step("La IA está escribiendo la web… (hasta 1 minuto)", async () => {
-      await call(`/api/companies/${companyId}/mockup`, { method: "POST" });
-      setExists(true);
-      await loadPreview();
-      const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
-      setBrand(data.brand);
-    });
+  const generate = () => step("La IA está creando la web y sus fotos… (hasta 1 minuto)", runGeneration);
 
   const openInTab = () => {
     if (!html) return;

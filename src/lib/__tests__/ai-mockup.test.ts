@@ -12,6 +12,7 @@ const content = {
   highlights: [{ title: "Vinos", text: "De la tierra" }],
   cta_label: "Reservar",
   cta_hint: "",
+  image_prompts: [],
 };
 
 describe("brand parsing", () => {

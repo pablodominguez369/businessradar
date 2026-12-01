@@ -110,7 +110,16 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
   if (!logo) notes.push("No se ha encontrado logo.");
   if (photos.length === 0) notes.push("No se han encontrado fotos: la simulación usará fondos de color.");
 
-  return { logo, photos: photos.slice(0, MAX_PHOTOS), colors, colorSource, mood, notes, extractedAt: new Date().toISOString() };
+  return {
+    logo,
+    photos: photos.slice(0, MAX_PHOTOS),
+    generated: previous.generated,
+    colors,
+    colorSource,
+    mood,
+    notes,
+    extractedAt: new Date().toISOString(),
+  };
 }
 
 export async function saveBrand(admin: Admin, companyId: string, brand: BrandKit) {
@@ -185,11 +194,29 @@ export async function resolveImage(admin: Admin, image: BrandImage | null, mode:
   return data?.signedUrl ?? null;
 }
 
+/** Stores AI-generated images, replacing the previous generated set. */
+export async function saveGeneratedImages(admin: Admin, companyId: string, brand: BrandKit, images: Uint8Array[]) {
+  const paths: string[] = [];
+  for (const bytes of images) {
+    const path = `${companyId}/generated-${randomUUID()}.jpg`;
+    const { error } = await admin.storage.from(BRAND_BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+    if (!error) paths.push(path);
+  }
+  if (brand.generated.length) await admin.storage.from(BRAND_BUCKET).remove(brand.generated);
+  const updated = { ...brand, generated: paths };
+  await saveBrand(admin, companyId, updated);
+  return updated;
+}
+
 export async function brandForDisplay(admin: Admin, brand: BrandKit, mode: "signed" | "inline" = "signed") {
-  const [logoUrl, ...photoUrls] = await Promise.all([brand.logo, ...brand.photos].map((image) => resolveImage(admin, image, mode)));
+  const generated = brand.generated.map((path) => ({ kind: "upload" as const, path }));
+  const [logoUrl, ...photoUrls] = await Promise.all(
+    [brand.logo, ...brand.photos, ...generated].map((image) => resolveImage(admin, image, mode)),
+  );
   return {
     logoUrl,
     photoUrls: photoUrls.filter((url): url is string => Boolean(url)),
+    generatedCount: generated.length,
     colors: brand.colors,
     colorSource: brand.colorSource,
     mood: brand.mood,

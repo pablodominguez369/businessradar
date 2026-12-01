@@ -49,6 +49,7 @@ export async function GET(request: NextRequest, context: RouteContext<"/api/comp
       colors: brand.colors,
       content: mockup.content,
       author: user.profile.full_name,
+      generatedCount: brand.generatedCount,
     });
 
     const slug = company.name.normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "propuesta";
