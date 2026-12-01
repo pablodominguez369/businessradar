@@ -2,6 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { HttpError } from "@/lib/auth";
+import { cloudflareJson, cloudflareTextConfigured } from "./cloudflare-text";
 
 /**
  * Google Gemini API (free tier) called from the server. The key never reaches the browser.
@@ -14,7 +15,7 @@ const USAGE_SOURCE = "ai_gemini";
 
 export function geminiConfig() {
   return {
-    configured: Boolean(process.env.GEMINI_API_KEY),
+    configured: Boolean(process.env.GEMINI_API_KEY) || cloudflareTextConfigured(),
     // Check the free models available to your key in Google AI Studio and override it if needed.
     model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
     dailyLimit: Number(process.env.GEMINI_DAILY_LIMIT) || 200,
@@ -42,7 +43,7 @@ async function trackUsage() {
 }
 
 const RETRYABLE = new Set([500, 502, 503, 504]);
-const TOTAL_BUDGET_MS = 50_000;
+const TOTAL_BUDGET_MS = 35_000;
 const MAX_FALLBACKS = 3;
 
 type ModelInfo = { name?: string; supportedGenerationMethods?: string[] };
@@ -94,6 +95,11 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
     throw new HttpError(503, "La IA no está configurada: falta la variable GEMINI_API_KEY en Vercel.");
   }
   await trackUsage();
+  // Without a Gemini key, go straight to the Cloudflare fallback (text only).
+  if (!process.env.GEMINI_API_KEY) {
+    if (images.length) throw new HttpError(503, "Leer imágenes necesita GEMINI_API_KEY.");
+    return cloudflareJson<T>(prompt, temperature);
+  }
 
   const body = JSON.stringify({
     contents: [
@@ -111,6 +117,7 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
   let overloaded = false;
   let notFoundMessage = "";
   let fallbacksLoaded = false;
+  let lastDetail = "";
 
   for (let index = 0; index < attempts.length; index++) {
     if (index === 2 && !fallbacksLoaded) {
@@ -133,12 +140,15 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
       });
     } catch {
       overloaded = true;
+      lastDetail = `${attempts[index]}: sin respuesta a tiempo`;
       continue;
     }
 
     const data = (await response.json().catch(() => ({}))) as GeminiResponse;
     if (RETRYABLE.has(response.status)) {
       overloaded = true;
+      lastDetail = `${attempts[index]}: HTTP ${response.status} ${data.error?.message ?? ""}`.trim();
+      console.warn("[gemini] retryable error", lastDetail);
       continue;
     }
     if (response.status === 404) {
@@ -168,8 +178,13 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
     }
   }
 
+  // Gemini unavailable: fall back to Cloudflare Workers AI for text-only prompts.
+  if (!images.length && cloudflareTextConfigured()) {
+    console.warn("[gemini] falling back to Cloudflare", lastDetail || notFoundMessage);
+    return cloudflareJson<T>(prompt, temperature, Math.max(15_000, deadline + 40_000 - Date.now()));
+  }
   if (!overloaded && notFoundMessage) {
     throw new HttpError(502, `El modelo de Gemini no está disponible para tu clave (${notFoundMessage}). Revisa GEMINI_MODEL.`);
   }
-  throw new HttpError(503, "Los servidores gratuitos de Gemini están saturados ahora mismo. Inténtalo de nuevo en un par de minutos.");
+  throw new HttpError(503, `Gemini no está disponible ahora mismo (${lastDetail || "sin detalle"}). Inténtalo de nuevo en unos minutos.`);
 }

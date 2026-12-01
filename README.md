@@ -51,7 +51,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_SITE_URL` | Cliente y servidor | URL pública, usada en las invitaciones |
 | `OSM_CONTACT_EMAIL` | Servidor | Contacto en el User-Agent hacia OpenStreetMap (lo exige su política) |
 | `GEMINI_API_KEY` | **Solo servidor** | Clave gratuita de Google AI Studio (https://aistudio.google.com/apikey) para el análisis profundo y la simulación web. Márcala como *Secret* |
-| `GEMINI_MODEL` | Servidor (opcional) | Modelo de Gemini. Por defecto `gemini-3.8-flash`. Si está saturado (503) o no existe, la app reintenta y luego prueba sola otros modelos Flash que tu clave tenga disponibles (los consulta a Google) |
+| `GEMINI_MODEL` | Servidor (opcional) | Modelo de Gemini. Por defecto `gemini-3.8-flash`. Si está saturado (503) o no existe, la app reintenta y luego prueba sola otros modelos Flash que tu clave tenga disponibles (los consulta a Google). Si Gemini sigue sin responder y Cloudflare está configurado, los textos se generan con Llama 3.3 en Cloudflare Workers AI |
 | `GEMINI_DAILY_LIMIT` | Servidor (opcional) | Tope diario de peticiones a la IA que se permite la app (por defecto 200) |
 | `CLOUDFLARE_ACCOUNT_ID` | **Solo servidor** | ID de tu cuenta gratuita de Cloudflare. Activa la generación de fotos con IA (Workers AI, modelo flux-1-schnell) |
 | `CLOUDFLARE_AI_TOKEN` | **Solo servidor** | API token de Cloudflare con permiso *Workers AI*. Márcalo como *Secret* |
