@@ -9,7 +9,7 @@ import { normalizeBrand } from "@/lib/brand/types";
 import { loadCompany } from "@/lib/companies/access";
 import { renderMockupHtml } from "@/lib/mockup/render";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** Generates (or regenerates) the mockup texts with the AI. */
 export async function POST(_request: NextRequest, context: RouteContext<"/api/companies/[id]/mockup">) {
