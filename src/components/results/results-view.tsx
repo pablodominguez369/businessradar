@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, LayoutGrid, Map as MapIcon, Table2 } from "lucide-react";
 
+import { BulkAiAnalysis } from "@/components/ai/bulk-ai-analysis";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchProgress } from "@/components/search/search-progress";
@@ -62,7 +63,15 @@ function zoneLabel(params: SearchRequest) {
   return params.zone.radiusKm ? `${base} · ${params.zone.radiusKm} km` : base;
 }
 
-export function ResultsView({ search, rows: initialRows }: { search: SearchSummary; rows: ResultRow[] }) {
+export function ResultsView({
+  search,
+  rows: initialRows,
+  autoAi = false,
+}: {
+  search: SearchSummary;
+  rows: ResultRow[];
+  autoAi?: boolean;
+}) {
   const router = useRouter();
   const runner = useSearchRunner();
   const [rows, setRows] = useState(initialRows);
@@ -163,6 +172,8 @@ export function ResultsView({ search, rows: initialRows }: { search: SearchSumma
               </div>
             </dl>
           </div>
+
+          <BulkAiAnalysis searchId={search.id} autoStart={autoAi} />
 
           {search.stopReason && (
             <p className="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">

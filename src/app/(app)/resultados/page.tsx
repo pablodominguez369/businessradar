@@ -100,7 +100,7 @@ export default async function ResultadosPage({ searchParams }: PageProps<"/resul
           </>
         }
       />
-      <ResultsView key={current.id} search={summary} rows={rows} />
+      <ResultsView key={current.id} search={summary} rows={rows} autoAi={params.ai === "1" && current.id === requestedId} />
     </>
   );
 }

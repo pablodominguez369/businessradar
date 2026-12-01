@@ -125,3 +125,47 @@ export async function fetchWebsite(rawUrl: string): Promise<WebsiteFetchResult> 
 
   return { ok: false, reason: "http_error", detail: "demasiadas redirecciones" };
 }
+
+const IMAGE_TYPES = /^image\/(png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon)$/;
+
+/** Downloads a public image (logo or photo of the business) with the same SSRF guard. */
+export async function fetchPublicImage(
+  rawUrl: string,
+  maxBytes = 3_000_000,
+): Promise<{ ok: true; mimeType: string; bytes: Uint8Array; finalUrl: string } | { ok: false; detail: string }> {
+  let current: URL;
+  try {
+    current = new URL(rawUrl);
+  } catch {
+    return { ok: false, detail: "URL no válida" };
+  }
+  const deadline = AbortSignal.timeout(TIMEOUT_MS);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    try {
+      await assertPublicUrl(current);
+      const response = await fetch(current, {
+        redirect: "manual",
+        signal: deadline,
+        cache: "no-store",
+        headers: { "User-Agent": userAgent(), Accept: "image/*" },
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) return { ok: false, detail: "redirección sin destino" };
+        current = new URL(location, current);
+        continue;
+      }
+      if (!response.ok) return { ok: false, detail: `HTTP ${response.status}` };
+      const mimeType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (!IMAGE_TYPES.test(mimeType)) return { ok: false, detail: `no es una imagen (${mimeType || "sin tipo"})` };
+      const length = Number(response.headers.get("content-length") ?? 0);
+      if (length > maxBytes) return { ok: false, detail: "imagen demasiado grande" };
+      const buffer = new Uint8Array(await response.arrayBuffer());
+      if (buffer.byteLength > maxBytes) return { ok: false, detail: "imagen demasiado grande" };
+      return { ok: true, mimeType, bytes: buffer, finalUrl: current.toString() };
+    } catch (error) {
+      return { ok: false, detail: error instanceof Error ? error.message : "error de conexión" };
+    }
+  }
+  return { ok: false, detail: "demasiadas redirecciones" };
+}

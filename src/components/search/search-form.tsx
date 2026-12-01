@@ -129,6 +129,7 @@ export function SearchForm({ sources }: { sources: SourceInfo[] }) {
   const router = useRouter();
   const runner = useSearchRunner();
   const [lastRequest, setLastRequest] = useState<SearchRequestInput | null>(null);
+  const [deepAi, setDeepAi] = useState(false);
   const enabledSources = useMemo(() => sources.filter((source) => source.enabled).map((source) => source.id), [sources]);
 
   const {
@@ -150,9 +151,9 @@ export function SearchForm({ sources }: { sources: SourceInfo[] }) {
 
   useEffect(() => {
     if (runner.state.phase === "done") {
-      router.push(`/resultados?search=${runner.state.searchId}`);
+      router.push(`/resultados?search=${runner.state.searchId}${deepAi ? "&ai=1" : ""}`);
     }
-  }, [runner.state, router]);
+  }, [runner.state, router, deepAi]);
 
   const onSubmit = (formValues: FormValues) => {
     const request = toRequest(formValues, enabledSources);
@@ -463,6 +464,16 @@ export function SearchForm({ sources }: { sources: SourceInfo[] }) {
               </p>
             </CardContent>
           </Card>
+
+          <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+            <Checkbox checked={deepAi} onCheckedChange={(checked) => setDeepAi(checked === true)} className="mt-0.5" />
+            <span className="grid gap-0.5">
+              <span className="font-medium">Análisis profundo con IA</span>
+              <span className="text-xs text-muted-foreground">
+                Al terminar, la IA (Gemini gratis) analiza los 10 mejores prospectos. Tarda 1–3 minutos más.
+              </span>
+            </span>
+          </label>
 
           <Button type="submit" size="lg" disabled={busy || missingRequired.length > 0}>
             <Search />

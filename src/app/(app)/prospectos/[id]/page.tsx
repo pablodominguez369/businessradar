@@ -3,12 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { DeepAnalysisCard } from "@/components/ai/deep-analysis-card";
 import { HistoryPanel } from "@/components/prospect/history-panel";
 import { ContactCard, RecommendationCard, ScoreCard, SignalsCard, SourcesCard } from "@/components/prospect/info-cards";
 import { ListsPanel } from "@/components/prospect/lists-panel";
 import { ProposalEditor } from "@/components/prospect/proposal-editor";
 import { ProspectHeader } from "@/components/prospect/prospect-header";
+import { geminiConfig } from "@/lib/ai/gemini";
 import { normalizeAiConfig } from "@/lib/ai/ollama";
+import type { DeepAnalysis } from "@/lib/ai/schemas";
 import { requireUser } from "@/lib/auth";
 import type { ServiceId } from "@/lib/domain/services";
 import type { ScoreFactor, Signal } from "@/lib/domain/signals";
@@ -80,6 +83,7 @@ export default async function ProspectPage({ params }: PageProps<"/prospectos/[i
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const signals = (company.signals as unknown as Signal[]) ?? [];
+  const aiConfigured = geminiConfig().configured;
 
   return (
     <div className="grid gap-6">
@@ -107,6 +111,12 @@ export default async function ProspectPage({ params }: PageProps<"/prospectos/[i
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="grid min-w-0 content-start gap-6">
           <SignalsCard signals={signals} />
+          <DeepAnalysisCard
+            companyId={company.id}
+            initial={(company.ai_analysis as unknown as DeepAnalysis | null) ?? null}
+            canEdit={canEdit}
+            aiConfigured={aiConfigured}
+          />
           <ProposalEditor
             canEdit={canEdit}
             company={{ id: company.id, name: company.name, sector: company.sector, city: company.city, email: company.email }}
@@ -115,6 +125,8 @@ export default async function ProspectPage({ params }: PageProps<"/prospectos/[i
             signals={signals}
             ai={normalizeAiConfig(settings.data?.ai)}
             senderName={user.profile.full_name}
+            hasMockup={Boolean(company.mockup)}
+            aiConfigured={aiConfigured}
           />
           <HistoryPanel
             companyId={company.id}

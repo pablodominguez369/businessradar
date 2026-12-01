@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { MockupDialog } from "@/components/ai/mockup-dialog";
 import { useAction } from "@/hooks/use-action";
 import { buildProposalPrompt, checkOllama, generateWithOllama, type OllamaConfig } from "@/lib/ai/ollama";
 import { saveProposal } from "@/lib/crm/actions";
@@ -24,6 +25,8 @@ export function ProposalEditor({
   ai,
   senderName,
   canEdit,
+  hasMockup,
+  aiConfigured,
 }: {
   company: { id: string; name: string; sector: string | null; city: string | null; email: string | null };
   savedProposal: string | null;
@@ -32,6 +35,8 @@ export function ProposalEditor({
   ai: OllamaConfig;
   senderName: string | null;
   canEdit: boolean;
+  hasMockup: boolean;
+  aiConfigured: boolean;
 }) {
   const [service, setService] = useState<ServiceId>(recommended[0] ?? "web_development");
   const generated = buildProposal({ companyName: company.name, sector: company.sector, city: company.city, signals, service, senderName });
@@ -130,6 +135,13 @@ export function ProposalEditor({
               {aiBusy ? "Generando…" : "Mejorar con IA local"}
             </Button>
           )}
+          <MockupDialog
+            companyId={company.id}
+            companyName={company.name}
+            hasMockup={hasMockup}
+            canEdit={canEdit}
+            aiConfigured={aiConfigured}
+          />
         </div>
         {!company.email && (
           <p className="text-xs text-muted-foreground">No hay email publicado: el correo se abrirá sin destinatario.</p>

@@ -69,6 +69,11 @@ export type Database = {
       };
       companies: {
         Row: {
+          ai_analysis: Json | null
+          ai_analyzed_at: string | null
+          brand: Json | null
+          mockup: Json | null
+          mockup_at: string | null
           id: string;
           owner_id: string;
           name: string;
@@ -112,6 +117,11 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          ai_analysis?: Json | null
+          ai_analyzed_at?: string | null
+          brand?: Json | null
+          mockup?: Json | null
+          mockup_at?: string | null
           id?: string;
           owner_id: string;
           name: string;
@@ -155,6 +165,11 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          ai_analysis?: Json | null
+          ai_analyzed_at?: string | null
+          brand?: Json | null
+          mockup?: Json | null
+          mockup_at?: string | null
           id?: string;
           owner_id?: string;
           name?: string;

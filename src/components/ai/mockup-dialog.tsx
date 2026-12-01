@@ -1,0 +1,217 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Download, ImagePlus, Loader2, MonitorSmartphone, RefreshCw, Wand2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { BrandDisplay } from "@/lib/brand/service";
+
+async function call<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Error HTTP ${response.status}`);
+  return data;
+}
+
+/** Website mockup built from the business's logo, colors and photos plus texts written by the AI. */
+export function MockupDialog({
+  companyId,
+  companyName,
+  hasMockup,
+  canEdit,
+  aiConfigured,
+}: {
+  companyId: string;
+  companyName: string;
+  hasMockup: boolean;
+  canEdit: boolean;
+  aiConfigured: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [brand, setBrand] = useState<BrandDisplay | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [exists, setExists] = useState(hasMockup);
+  const logoInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+
+  const step = async (label: string, action: () => Promise<void>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Algo ha fallado");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loadPreview = async () => {
+    const response = await fetch(`/api/companies/${companyId}/mockup`);
+    if (response.ok) setHtml(await response.text());
+  };
+
+  const openDialog = () => {
+    setOpen(true);
+    void step("Cargando…", async () => {
+      const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
+      setBrand(data.brand);
+      if (exists) await loadPreview();
+    });
+  };
+
+  const extract = () =>
+    step("Leyendo logo, colores y fotos de su web…", async () => {
+      const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`, { method: "POST" });
+      setBrand(data.brand);
+    });
+
+  const upload = (kind: "logo" | "photo", files: FileList | null) =>
+    step(kind === "logo" ? "Subiendo logo y leyendo sus colores…" : "Subiendo fotos…", async () => {
+      for (const file of Array.from(files ?? []).slice(0, kind === "logo" ? 1 : 6)) {
+        const form = new FormData();
+        form.set("kind", kind);
+        form.set("file", file);
+        const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand/upload`, { method: "POST", body: form });
+        setBrand(data.brand);
+      }
+    });
+
+  const generate = () =>
+    step("La IA está escribiendo la web… (hasta 1 minuto)", async () => {
+      await call(`/api/companies/${companyId}/mockup`, { method: "POST" });
+      setExists(true);
+      await loadPreview();
+      const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
+      setBrand(data.brand);
+    });
+
+  const openInTab = () => {
+    if (!html) return;
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+
+  return (
+    <>
+      <Button variant="ghost" onClick={openDialog}>
+        <MonitorSmartphone />
+        Simular web con IA
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Simulación de web para {companyName}</DialogTitle>
+            <DialogDescription>
+              Se usan el logo, los colores y las fotos reales del negocio. La IA solo escribe los textos; no inventa imágenes.
+            </DialogDescription>
+          </DialogHeader>
+
+          <section className="grid gap-3 rounded-lg border p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-4">
+              {brand?.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={brand.logoUrl} alt="Logo" className="h-14 w-auto max-w-32 rounded bg-white object-contain p-1" />
+              ) : (
+                <span className="grid h-14 w-24 place-items-center rounded border border-dashed text-xs text-muted-foreground">Sin logo</span>
+              )}
+              <div className="flex items-center gap-1">
+                {brand?.colors ? (
+                  Object.entries(brand.colors).map(([key, color]) => (
+                    <span key={key} title={`${key}: ${color}`} className="size-8 rounded-full border" style={{ background: color }} />
+                  ))
+                ) : (
+                  <span className="text-xs text-muted-foreground">Sin colores todavía</span>
+                )}
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {brand?.colorSource === "ai" ? "Colores sacados del logo por la IA" : brand?.colorSource === "website" ? "Colores de su web" : ""}
+                {brand?.mood ? ` · Estilo: ${brand.mood}` : ""}
+              </span>
+            </div>
+            {brand && brand.photoUrls.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto">
+                {brand.photoUrls.map((url) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={url} src={url} alt="" className="h-20 w-28 shrink-0 rounded object-cover" />
+                ))}
+              </div>
+            )}
+            {brand?.notes.map((note) => (
+              <p key={note} className="text-xs text-muted-foreground">
+                {note}
+              </p>
+            ))}
+            {canEdit && (
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void extract()}>
+                  <RefreshCw />
+                  Leer de su web
+                </Button>
+                <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => logoInput.current?.click()}>
+                  <ImagePlus />
+                  Subir logo
+                </Button>
+                <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => photoInput.current?.click()}>
+                  <ImagePlus />
+                  Subir fotos
+                </Button>
+                <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => void upload("logo", event.target.files)} />
+                <input ref={photoInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => void upload("photo", event.target.files)} />
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Facebook e Instagram no permiten leer sus páginas automáticamente: si el negocio solo tiene redes, guarda su logo y
+              algunas fotos desde allí y súbelas aquí.
+            </p>
+          </section>
+
+          {busy && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+              <Loader2 className="size-4 animate-spin" />
+              {busy}
+            </p>
+          )}
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <div className="flex flex-wrap gap-2">
+            {canEdit && aiConfigured && (
+              <Button disabled={Boolean(busy)} onClick={() => void generate()}>
+                <Wand2 />
+                {exists ? "Regenerar textos con IA" : "Generar simulación"}
+              </Button>
+            )}
+            {html && (
+              <>
+                <Button variant="outline" onClick={openInTab}>
+                  <MonitorSmartphone />
+                  Abrir a pantalla completa
+                </Button>
+                <Button variant="outline" asChild>
+                  <a href={`/api/companies/${companyId}/mockup?download=1`}>
+                    <Download />
+                    Descargar HTML
+                  </a>
+                </Button>
+              </>
+            )}
+            {!aiConfigured && <p className="text-sm text-muted-foreground">Añade GEMINI_API_KEY en Vercel para generar la simulación.</p>}
+          </div>
+
+          {html && (
+            <iframe
+              title={`Simulación de web de ${companyName}`}
+              srcDoc={html}
+              sandbox=""
+              className="h-[70vh] w-full rounded-lg border bg-white"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

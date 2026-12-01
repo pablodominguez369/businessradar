@@ -50,6 +50,9 @@ cp .env.example .env.local
 | `SUPABASE_SECRET_KEY` | **Solo servidor** | Clave `sb_secret_...` (o la `service_role` antigua). Nunca con prefijo `NEXT_PUBLIC_` |
 | `NEXT_PUBLIC_SITE_URL` | Cliente y servidor | URL pública, usada en las invitaciones |
 | `OSM_CONTACT_EMAIL` | Servidor | Contacto en el User-Agent hacia OpenStreetMap (lo exige su política) |
+| `GEMINI_API_KEY` | **Solo servidor** | Clave gratuita de Google AI Studio (https://aistudio.google.com/apikey) para el análisis profundo y la simulación web. Márcala como *Secret* |
+| `GEMINI_MODEL` | Servidor (opcional) | Modelo de Gemini. Por defecto `gemini-3.8-flash`; comprueba en AI Studio cuáles tiene gratis tu clave |
+| `GEMINI_DAILY_LIMIT` | Servidor (opcional) | Tope diario de peticiones a la IA que se permite la app (por defecto 200) |
 
 ### 4. Desarrollo
 
@@ -100,6 +103,13 @@ La búsqueda lee los negocios de la tabla `osm_pois`, que rellena el workflow `.
 Configuración (una vez): en GitHub, *Settings → Secrets and variables → Actions*, crea los secretos `SUPABASE_URL` y `SUPABASE_SECRET_KEY`. Se ejecuta el día 5 de cada mes y también a mano desde *Actions → Import OSM businesses → Run workflow* (una vez fusionado en `main`). Para otra región cambia `OSM_REGION` por la ruta de Geofabrik (por ejemplo `europe/spain`) y `COVERAGE_BBOX` en `src/lib/search/pipeline.ts`.
 
 Las tablas `osm_pois` y `osm_import_runs` tienen RLS sin políticas: solo el servidor (clave secreta) las lee.
+
+### 7. IA: análisis profundo y simulación web (Gemini, plan gratuito)
+
+- **Análisis profundo**: en la ficha (botón *Analizar con IA*), en Resultados (botón *Análisis profundo con IA*, los 10 mejores) o marcando la casilla al buscar. La IA lee la portada de su web y los datos públicos y devuelve diagnóstico, problemas (hecho/indicio), servicios a ofrecer, argumentos y preguntas.
+- **Simulación de web**: en *Propuesta comercial → Simular web con IA*. Se extraen logo, colores (la IA los lee del logo) y fotos de la web del negocio; si solo tiene redes sociales, se suben a mano (Facebook e Instagram prohíben la lectura automatizada). La IA solo escribe los textos: la maqueta es una plantilla de la app con los textos escapados, se previsualiza en un iframe sin scripts y se descarga como HTML.
+- **Privacidad**: en el plan gratuito Google puede usar lo enviado para mejorar sus productos. Solo se envían datos públicos del negocio; nunca notas, etapas ni historial del CRM.
+- Las imágenes subidas van a un bucket privado (`brand-assets`) y se sirven con URLs firmadas de 1 hora.
 
 ## Seguridad
 
