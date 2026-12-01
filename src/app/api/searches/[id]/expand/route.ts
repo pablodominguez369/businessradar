@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { jsonError } from "@/lib/api";
 import { assertUser } from "@/lib/auth";
-import { planOverpass, runSearch } from "@/lib/search/pipeline";
-import { expandRequestSchema, overpassPayloadSchema, searchRequestSchema } from "@/lib/search/schema";
+import { runSearch } from "@/lib/search/pipeline";
+import { expandRequestSchema, searchRequestSchema } from "@/lib/search/schema";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest, context: RouteContext<"/api/sea
   try {
     const user = await assertUser();
     const { id } = await context.params;
-    const body = (await request.json().catch(() => null)) as { overpass?: unknown } | null;
+    const body = await request.json().catch(() => null);
     const parsed = expandRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Confirma la ampliación de la búsqueda" }, { status: 400 });
@@ -41,19 +41,10 @@ export async function POST(request: NextRequest, context: RouteContext<"/api/sea
       },
     };
 
-    // Same two-call flow as POST /api/searches: first the Overpass query, then the browser's results.
-    if (body?.overpass === undefined) {
-      const plan = await planOverpass(expanded, parsed.data.radiusFactor);
-      return NextResponse.json(plan, { status: plan.status === "stopped" ? 409 : 200 });
-    }
-    const overpass = overpassPayloadSchema.safeParse(body.overpass);
-    if (!overpass.success) {
-      return NextResponse.json({ error: "Los datos recibidos de OpenStreetMap no son válidos" }, { status: 400 });
-    }
-
-    const outcome = await runSearch(user, expanded, overpass.data, {
+    const outcome = await runSearch(user, expanded, {
       existingSearchId: id,
       excludeCompanyIds: (existing ?? []).map((row) => row.company_id),
+      radiusFactor: parsed.data.radiusFactor,
     });
 
     // Persist the expanded criteria so later expansions start from them.

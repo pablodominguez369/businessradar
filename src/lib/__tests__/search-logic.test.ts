@@ -6,7 +6,7 @@ import { DEFAULT_WEIGHTS } from "@/lib/scoring/weights";
 import { recommendServices } from "@/lib/scoring/recommend";
 import { mapOsmElement } from "@/lib/sources/osm-mapper";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
-import { buildOverpassQuery, withinRadius } from "@/lib/sources/overpass";
+import { buildCategoryFilter, radiusToBbox, withinArea, withinRadius } from "@/lib/sources/osm-pois";
 import { domainKey, findDuplicate, nameKey, nameSimilarity, phoneKey } from "@/lib/search/dedupe";
 import { evaluateCompany, mergeWebsiteAnalysis } from "@/lib/search/evaluate";
 
@@ -202,19 +202,38 @@ describe("evaluate + merge", () => {
   });
 });
 
-describe("buildOverpassQuery", () => {
-  it("builds a radius query with a result limit", () => {
-    const query = buildOverpassQuery(SECTOR_BY_ID.hospitality.filters, { kind: "radius", lat: 36.68, lng: -6.13, radiusKm: 15 }, 300);
-    expect(query).toMatch(/nwr\["amenity"~"\^\(restaurant\|cafe\|bar\|pub\|fast_food\|ice_cream\)\$"\]\["name"\]\(36\.5452\d+,-6\.2980\d+,36\.8147\d+,-5\.9619\d+\);/);
-    expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.7, -6.1)).toBe(true);
-    expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.81, -5.97)).toBe(false);
-    expect(query).toContain("out tags center 300;");
+describe("local OSM queries", () => {
+  it("builds the category filter for PostgREST", () => {
+    expect(buildCategoryFilter(SECTOR_BY_ID.hospitality.filters)).toBe("amenity.in.(restaurant,cafe,bar,pub,fast_food,ice_cream)");
+    expect(buildCategoryFilter([{ key: "shop" }, { key: "craft", values: ["winery"] }, { key: "unknown" }])).toBe(
+      "shop.not.is.null,craft.in.(winery)",
+    );
+    expect(buildCategoryFilter([{ key: "shop", values: ["wine);drop"] }])).toBe("shop.in.(winedrop)");
   });
 
-  it("builds an area query", () => {
-    const query = buildOverpassQuery([{ key: "shop" }], { kind: "area", areaId: 3600349044 }, 50);
-    expect(query).toContain("area(id:3600349044)->.searchArea;");
-    expect(query).toContain('nwr["shop"]["name"](area.searchArea);');
+  it("trims a radius search to the circle", () => {
+    const [south, north, west, east] = radiusToBbox(36.68, -6.13, 15);
+    expect(south).toBeCloseTo(36.5452, 3);
+    expect(north).toBeCloseTo(36.8147, 3);
+    expect(west).toBeCloseTo(-6.298, 3);
+    expect(east).toBeCloseTo(-5.9619, 3);
+    expect(withinRadius({ lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.7, -6.1)).toBe(true);
+    // Inside the bounding box but in its corner, outside the circle
+    expect(withinArea({ kind: "radius", lat: 36.68, lng: -6.13, radiusKm: 15 }, 36.81, -5.97)).toBe(false);
+  });
+
+  it("keeps only the points inside a municipality outline, honoring holes", () => {
+    const polygon = {
+      type: "Polygon" as const,
+      coordinates: [
+        [[-6.3, 36.5], [-6.0, 36.5], [-6.0, 36.8], [-6.3, 36.8], [-6.3, 36.5]],
+        [[-6.2, 36.6], [-6.1, 36.6], [-6.1, 36.7], [-6.2, 36.7], [-6.2, 36.6]],
+      ],
+    };
+    const area = { kind: "polygon" as const, bbox: [36.5, 36.8, -6.3, -6.0] as [number, number, number, number], polygon };
+    expect(withinArea(area, 36.55, -6.25)).toBe(true);
+    expect(withinArea(area, 36.65, -6.15)).toBe(false);
+    expect(withinArea(area, 36.9, -6.15)).toBe(false);
   });
 });
 

@@ -9,9 +9,13 @@ export type ResolvedZone = {
   lng: number;
   /** [south, north, west, east] */
   boundingBox: [number, number, number, number];
-  /** Overpass area id when the place is an OSM relation (administrative boundary) */
-  overpassAreaId: number | null;
+  /** Outline of the place (simplified) when it is an area such as a municipality */
+  polygon: PolygonGeometry | null;
 };
+
+export type PolygonGeometry =
+  | { type: "Polygon"; coordinates: number[][][] }
+  | { type: "MultiPolygon"; coordinates: number[][][][] };
 
 const ENDPOINT = "https://nominatim.openstreetmap.org/search";
 let lastCallAt = 0;
@@ -28,6 +32,9 @@ export async function geocodeZone(query: string): Promise<ResolvedZone> {
   url.searchParams.set("limit", "1");
   url.searchParams.set("countrycodes", "es");
   url.searchParams.set("accept-language", "es");
+  // Outline of municipalities and other areas, simplified to keep the response small.
+  url.searchParams.set("polygon_geojson", "1");
+  url.searchParams.set("polygon_threshold", "0.0005");
 
   const response = await fetchWithTimeout("osm_nominatim", url.toString(), { timeoutMs: 15_000 });
   if (!response.ok) {
@@ -39,8 +46,7 @@ export async function geocodeZone(query: string): Promise<ResolvedZone> {
     lat: string;
     lon: string;
     boundingbox: [string, string, string, string];
-    osm_type: "node" | "way" | "relation";
-    osm_id: number;
+    geojson?: { type: string; coordinates: unknown };
   }>;
 
   const first = results[0];
@@ -53,7 +59,9 @@ export async function geocodeZone(query: string): Promise<ResolvedZone> {
     lat: Number(first.lat),
     lng: Number(first.lon),
     boundingBox: first.boundingbox.map(Number) as [number, number, number, number],
-    // Overpass derives area ids from relations: 3600000000 + relation id
-    overpassAreaId: first.osm_type === "relation" ? 3_600_000_000 + first.osm_id : null,
+    polygon:
+      first.geojson && (first.geojson.type === "Polygon" || first.geojson.type === "MultiPolygon")
+        ? (first.geojson as PolygonGeometry)
+        : null,
   };
 }

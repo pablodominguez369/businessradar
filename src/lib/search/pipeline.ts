@@ -10,14 +10,14 @@ import { estimateUsage, normalizeSourcesConfig, SOURCES, type SourceId } from "@
 import { describeSourceError, SourceError } from "@/lib/sources/errors";
 import { geocodeZone } from "@/lib/sources/nominatim";
 import { mapOsmElement, type CompanyDraft } from "@/lib/sources/osm-mapper";
-import { buildOverpassQuery, withinRadius, type OverpassArea } from "@/lib/sources/overpass";
+import { queryLocalPois, radiusToBbox, type SearchArea } from "@/lib/sources/osm-pois";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
 import { fetchWebsite } from "@/lib/sources/website-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, TablesInsert } from "@/lib/supabase/database.types";
 import { domainKey, findDuplicate, phoneKey, type ExistingCompany } from "./dedupe";
 import { evaluateCompany, mergeWebsiteAnalysis } from "./evaluate";
-import type { OverpassPayload, SearchRequest } from "./schema";
+import type { SearchRequest } from "./schema";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -80,7 +80,7 @@ function assertWithinDailyLimit(source: SourceId, used: number, needed: number) 
 /* Zone resolution                                                             */
 /* -------------------------------------------------------------------------- */
 
-async function resolveArea(zone: SearchRequest["zone"], radiusFactor = 1): Promise<{ area: OverpassArea; label: string }> {
+async function resolveArea(zone: SearchRequest["zone"], radiusFactor = 1): Promise<{ area: SearchArea; label: string }> {
   const preset = zone.presetId ? ZONE_PRESETS.find((item) => item.id === zone.presetId) : undefined;
   const query = preset?.query ?? [zone.place, zone.province, "España"].filter(Boolean).join(", ");
   const resolved = await geocodeZone(query);
@@ -92,8 +92,11 @@ async function resolveArea(zone: SearchRequest["zone"], radiusFactor = 1): Promi
       label: `${preset?.label ?? resolved.displayName} · ${Math.round(radius * radiusFactor)} km`,
     };
   }
-  if (resolved.overpassAreaId) {
-    return { area: { kind: "area", areaId: resolved.overpassAreaId }, label: preset?.label ?? resolved.displayName };
+  if (resolved.polygon) {
+    return {
+      area: { kind: "polygon", bbox: resolved.boundingBox, polygon: resolved.polygon },
+      label: preset?.label ?? resolved.displayName,
+    };
   }
   return { area: { kind: "bbox", bbox: resolved.boundingBox }, label: preset?.label ?? resolved.displayName };
 }
@@ -280,54 +283,34 @@ function assertSourcesUsable(enabled: SourceId[], usage: Partial<Record<SourceId
   }
 }
 
-export type OverpassPlan =
-  | { status: "overpass_required"; query: string; label: string; radius?: { lat: number; lng: number; radiusKm: number } }
-  | { status: "stopped"; searchId: null; source: SourceId; reason: string; found: 0 };
+/** Local OSM table coverage, shown when a zone returns nothing (see .github/workflows/import-osm-pois.yml). */
+const COVERAGE_LABEL = "Andalucía";
+const COVERAGE_BBOX: [number, number, number, number] = [35.9, 38.8, -7.6, -1.6];
 
-/**
- * Step 1 of a search: checks sources and limits, geocodes the zone (Nominatim works from the server)
- * and builds the Overpass query that the browser will run. Nothing is saved yet.
- */
-export async function planOverpass(request: SearchRequest, radiusFactor = 1): Promise<OverpassPlan> {
-  const admin = createAdminClient();
-  const settings = await loadSettings(admin);
-  const enabled = (request.sources ?? (Object.keys(settings.sources) as SourceId[])).filter(
-    (source) => settings.sources[source]?.enabled,
-  );
-  try {
-    assertSourcesUsable(enabled, await getTodayUsage(admin));
-    const { area, label } = await resolveArea(request.zone, radiusFactor);
-    await addUsage(admin, { osm_nominatim: 1 });
-    const sectors = sectorsOf(request.sectorIds);
-    // Ask for many more elements than needed: the best-scored ones are kept, the rest are dropped.
-    const query = buildOverpassQuery(
-      sectors.flatMap((sector) => sector.filters),
-      area,
-      Math.min(1500, Math.max(300, request.targetCount * 10)),
-    );
-    const radius = area.kind === "radius" ? { lat: area.lat, lng: area.lng, radiusKm: area.radiusKm } : undefined;
-    return { status: "overpass_required", query, label, radius };
-  } catch (error) {
-    if (error instanceof SourceError) {
-      return { status: "stopped", searchId: null, source: error.source, reason: describeSourceError(error), found: 0 };
-    }
-    throw error;
-  }
+function outsideCoverage(area: SearchArea) {
+  const [south, north, west, east] = area.kind === "radius" ? radiusToBbox(area.lat, area.lng, area.radiusKm) : area.bbox;
+  const [cSouth, cNorth, cWest, cEast] = COVERAGE_BBOX;
+  return north < cSouth || south > cNorth || east < cWest || west > cEast;
 }
 
-function collectDrafts(request: SearchRequest, overpass: OverpassPayload) {
+/** Geocodes the zone and reads the matching businesses from the local OSM table. */
+async function collectDrafts(admin: Admin, request: SearchRequest, radiusFactor: number) {
+  const { area, label } = await resolveArea(request.zone, radiusFactor);
+  if (outsideCoverage(area)) {
+    throw new SourceError("osm_overpass", "not_found", `${label} está fuera de la zona cubierta (${COVERAGE_LABEL})`);
+  }
   const sectors = sectorsOf(request.sectorIds);
+  const elements = await queryLocalPois(admin, sectors.flatMap((sector) => sector.filters), area);
   const checkedAt = new Date().toISOString();
   const seen = new Set<string>();
   const drafts: CompanyDraft[] = [];
-  for (const element of overpass.elements) {
+  for (const element of elements) {
     const draft = mapOsmElement(element, sectors, checkedAt);
     if (!draft || seen.has(draft.source_ref)) continue;
-    if (overpass.radius && draft.lat !== null && draft.lng !== null && !withinRadius(overpass.radius, draft.lat, draft.lng)) continue;
     seen.add(draft.source_ref);
     drafts.push(draft);
   }
-  return { drafts, label: overpass.label };
+  return { drafts, label };
 }
 
 /** Picks up to `target` complete prospects (best preliminary score first) and up to `target` incomplete ones. */
@@ -343,8 +326,7 @@ function selectDrafts(drafts: CompanyDraft[], target: number, weights: ScoringWe
 export async function runSearch(
   user: CurrentUser,
   request: SearchRequest,
-  overpass: OverpassPayload,
-  options: { existingSearchId?: string; excludeCompanyIds?: string[] } = {},
+  options: { existingSearchId?: string; excludeCompanyIds?: string[]; radiusFactor?: number } = {},
 ): Promise<SearchOutcome> {
   const admin = createAdminClient();
   const settings = await loadSettings(admin);
@@ -375,8 +357,8 @@ export async function runSearch(
 
   try {
     assertSourcesUsable(enabled, usage);
-    const { drafts, label } = collectDrafts(request, overpass);
-    await addUsage(admin, { osm_overpass: 1 });
+    const { drafts, label } = await collectDrafts(admin, request, options.radiusFactor ?? 1);
+    await addUsage(admin, { osm_nominatim: 1, osm_overpass: 1 });
 
     const { complete, incomplete } = selectDrafts(drafts, request.targetCount, settings.weights, request.services);
     const persisted = await persistDrafts(admin, user, [...complete, ...incomplete], settings.weights, request.services);

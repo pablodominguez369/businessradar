@@ -20,7 +20,7 @@ const FREE_PLAN_LIMITS = [
   { service: "Email de Supabase", limit: "Servidor SMTP integrado con muy pocos envíos por hora: configura un SMTP propio para invitar a varios colaboradores." },
   { service: "Vercel Hobby", limit: "Solo uso personal y no comercial; funciones con tiempo máximo limitado. Para uso comercial hace falta el plan Pro." },
   { service: "Nominatim (OSM)", limit: "1 petición por segundo como máximo y sin uso masivo." },
-  { service: "Overpass (OSM)", limit: "Instancia pública de uso justo: puede rechazar consultas grandes o frecuentes (429/504)." },
+  { service: "Base local OSM", limit: "Importación mensual en GitHub Actions (gratis en repositorios con minutos incluidos). Ocupa decenas de MB de los 500 MB de Supabase." },
   { service: "Teselas del mapa (OSM)", limit: "Uso ligero con atribución; para mucho tráfico hay que usar un proveedor de teselas propio." },
 ];
 

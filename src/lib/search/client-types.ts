@@ -17,13 +17,6 @@ export type SearchApiOutcome =
       source: SourceId;
       reason: string;
       found: number;
-    }
-  | {
-      /** Step 1 of a search: the browser must run this Overpass query and send back the elements */
-      status: "overpass_required";
-      query: string;
-      label: string;
-      radius?: { lat: number; lng: number; radiusKm: number };
     };
 
 export type SourceInfo = {

@@ -89,6 +89,18 @@ Después, en **Ajustes → IA local**, activa la opción, indica la URL (`http:/
 
 Importa el repositorio en Vercel, añade las mismas variables de entorno (marca `SUPABASE_SECRET_KEY` como *Sensitive*) y actualiza `Site URL` / *Redirect URLs* en Supabase con el dominio de Vercel.
 
+### 6. Base de negocios de OpenStreetMap (importación mensual)
+
+La búsqueda lee los negocios de la tabla `osm_pois`, que rellena el workflow `.github/workflows/import-osm-pois.yml`:
+
+1. Descarga el extracto `europe/spain/andalucia` de Geofabrik.
+2. Con `osmium` se queda con los elementos `amenity`, `shop`, `tourism`, `office`, `healthcare`, `craft` y algunos `leisure`.
+3. `scripts/import-osm-pois.mjs` los inserta con nombre en Supabase y borra los que ya no existen (solo si la importación trae al menos 5.000 filas).
+
+Configuración (una vez): en GitHub, *Settings → Secrets and variables → Actions*, crea los secretos `SUPABASE_URL` y `SUPABASE_SECRET_KEY`. Se ejecuta el día 5 de cada mes y también a mano desde *Actions → Import OSM businesses → Run workflow* (una vez fusionado en `main`). Para otra región cambia `OSM_REGION` por la ruta de Geofabrik (por ejemplo `europe/spain`) y `COVERAGE_BBOX` en `src/lib/search/pipeline.ts`.
+
+Las tablas `osm_pois` y `osm_import_runs` tienen RLS sin políticas: solo el servidor (clave secreta) las lee.
+
 ## Seguridad
 
 - **RLS activado en todas las tablas.** Los permisos por lista y su caducidad se aplican en la base de datos (`can_view_company`, `can_edit_company`, `list_access`).
@@ -112,13 +124,14 @@ Importa el repositorio en Vercel, añade las mismas variables de entorno (marca 
 | Supabase Auth (SMTP incluido) | Límite muy bajo de emails por hora, pensado para pruebas. Para invitar a varios colaboradores configura un SMTP propio | https://supabase.com/docs/guides/auth/auth-smtp |
 | Vercel Hobby | Uso personal y **no comercial**; límites de duración de funciones y de ancho de banda | https://vercel.com/docs/limits |
 | OSM Nominatim | Máximo 1 petición por segundo, User-Agent identificativo, sin uso masivo | https://operations.osmfoundation.org/policies/nominatim/ |
-| OSM Overpass (instancia pública) | Uso justo; consultas pesadas pueden ser rechazadas o limitadas | https://wiki.openstreetmap.org/wiki/Overpass_API |
+| Extractos de Geofabrik (OSM) | Descarga mensual del extracto regional; datos bajo licencia ODbL con atribución | https://download.geofabrik.de/ |
+| GitHub Actions | Minutos gratuitos limitados en repositorios privados (la importación tarda unos minutos al mes) | https://docs.github.com/billing/managing-billing-for-github-actions/about-billing-for-github-actions |
 | Teselas de mapa OSM | Atribución obligatoria; sin uso intensivo | https://operations.osmfoundation.org/policies/tiles/ |
 
 ## Riesgos conocidos
 
 - Las fuentes gratuitas tienen cobertura irregular: **no se garantiza un mínimo de resultados por búsqueda**.
 - La detección de necesidades digitales es una inferencia a partir de señales públicas; la app distingue *hechos* de *inferencias*.
-- Las instancias públicas de Overpass no responden a las funciones de Vercel (IPs de nube). Por eso el servidor geocodifica la zona y construye la consulta, el **navegador** la lanza a Overpass (`src/lib/sources/overpass-client.ts`) y devuelve los resultados al servidor, que los valida (Zod, máximo 1500 elementos), puntúa y guarda como prospectos del propio usuario.
+- Las instancias públicas de Overpass rechazan las peticiones de la app (desde Vercel no responden y desde el navegador devuelven 406 sin CORS). Por eso los negocios se leen de una **copia local en Supabase** (`osm_pois`), que cubre Andalucía y se actualiza cada mes: los datos pueden tener hasta un mes de antigüedad.
 - Google Maps/Places no se usa: requiere facturación y su extracción automatizada incumple sus condiciones.
 - Ollama solo es accesible desde el navegador del equipo donde se ejecuta (no desde Vercel). Si no está disponible, se usan plantillas y reglas.

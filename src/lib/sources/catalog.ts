@@ -13,11 +13,12 @@ export const SOURCES = {
     required: true,
   },
   osm_overpass: {
-    label: "OpenStreetMap · Overpass (negocios)",
-    description: "Negocios etiquetados en OSM: nombre, ubicación, teléfono, email, web y redes cuando existen.",
-    limits: "Uso justo de la instancia pública: consultas pesadas pueden rechazarse (error 429/504).",
-    policyUrl: "https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances",
-    dailySoftLimit: 200,
+    label: "OpenStreetMap · base local de negocios",
+    description:
+      "Copia en Supabase de los negocios de OSM en Andalucía (nombre, ubicación, teléfono, email, web y redes cuando existen). Se actualiza cada mes desde Geofabrik.",
+    limits: "Sin límites externos: se consulta tu propia base de datos. Los datos tienen hasta un mes de antigüedad.",
+    policyUrl: "https://www.openstreetmap.org/copyright",
+    dailySoftLimit: 1000,
     required: true,
   },
   website_check: {

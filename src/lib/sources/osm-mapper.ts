@@ -1,6 +1,6 @@
 import { describeOsmCategory, type Sector } from "@/lib/domain/sectors";
 import type { Signal } from "@/lib/domain/signals";
-import type { OsmElement } from "./overpass";
+import type { OsmElement } from "./osm-pois";
 
 /** A company as produced by the sources, before scoring and persistence. */
 export type CompanyDraft = {

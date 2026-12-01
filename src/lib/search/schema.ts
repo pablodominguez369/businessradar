@@ -59,27 +59,3 @@ export const expandRequestSchema = z.object({
   confirmed: z.literal(true),
 });
 export type ExpandRequest = z.infer<typeof expandRequestSchema>;
-
-/**
- * OSM elements fetched by the browser from Overpass (see overpass-client.ts).
- * Untrusted input: validated, size-capped and only ever saved as prospects owned by the requesting user.
- */
-const osmElementSchema = z.object({
-  type: z.enum(["node", "way", "relation"]),
-  id: z.number().int().positive(),
-  lat: z.number().min(-90).max(90).optional(),
-  lon: z.number().min(-180).max(180).optional(),
-  center: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).optional(),
-  tags: z
-    .record(z.string().max(100), z.string().max(1000))
-    .refine((tags) => Object.keys(tags).length <= 200, { error: "Demasiadas etiquetas" })
-    .optional(),
-});
-
-export const overpassPayloadSchema = z.object({
-  label: z.string().trim().min(1).max(200),
-  elements: z.array(osmElementSchema).max(1500),
-  /** Present for radius searches: elements outside the circle are dropped */
-  radius: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), radiusKm: z.number().positive().max(100) }).optional(),
-});
-export type OverpassPayload = z.infer<typeof overpassPayloadSchema>;

@@ -377,6 +377,93 @@ export type Database = {
           { foreignKeyName: "notes_company_id_fkey"; columns: ["company_id"]; isOneToOne: false; referencedRelation: "companies"; referencedColumns: ["id"] },
         ];
       };
+      osm_import_runs: {
+        Row: {
+          finished_at: string | null
+          id: string
+          message: string | null
+          region: string
+          rows_deleted: number
+          rows_imported: number
+          started_at: string
+          status: string
+        }
+        Insert: {
+          finished_at?: string | null
+          id: string
+          message?: string | null
+          region: string
+          rows_deleted?: number
+          rows_imported?: number
+          started_at?: string
+          status: string
+        }
+        Update: {
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          region?: string
+          rows_deleted?: number
+          rows_imported?: number
+          started_at?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      osm_pois: {
+        Row: {
+          amenity: string | null
+          craft: string | null
+          healthcare: string | null
+          import_run: string
+          lat: number
+          leisure: string | null
+          lng: number
+          name: string
+          office: string | null
+          osm_id: number
+          osm_type: string
+          shop: string | null
+          tags: Json
+          tourism: string | null
+          updated_at: string
+        }
+        Insert: {
+          amenity?: string | null
+          craft?: string | null
+          healthcare?: string | null
+          import_run: string
+          lat: number
+          leisure?: string | null
+          lng: number
+          name: string
+          office?: string | null
+          osm_id: number
+          osm_type: string
+          shop?: string | null
+          tags?: Json
+          tourism?: string | null
+          updated_at?: string
+        }
+        Update: {
+          amenity?: string | null
+          craft?: string | null
+          healthcare?: string | null
+          import_run?: string
+          lat?: number
+          leisure?: string | null
+          lng?: number
+          name?: string
+          office?: string | null
+          osm_id?: number
+          osm_type?: string
+          shop?: string | null
+          tags?: Json
+          tourism?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           id: string;
