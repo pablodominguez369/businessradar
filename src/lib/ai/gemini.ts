@@ -41,14 +41,50 @@ async function trackUsage() {
   await admin.from("source_usage").upsert({ source: USAGE_SOURCE, day: today, requests: used + 1 }, { onConflict: "source,day" });
 }
 
-// Tried in order when the configured model is overloaded (HTTP 500/503) or unavailable (404).
-// Model pages: https://ai.google.dev/gemini-api/docs/models
-const FALLBACK_MODELS = ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-2.5-flash"];
 const RETRYABLE = new Set([500, 502, 503, 504]);
-const TOTAL_BUDGET_MS = 45_000;
+const TOTAL_BUDGET_MS = 50_000;
+const MAX_FALLBACKS = 3;
+
+type ModelInfo = { name?: string; supportedGenerationMethods?: string[] };
+let fallbackCache: { at: number; models: string[] } | null = null;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Rough version number used to try newer models first ("gemini-3.7-flash" -> 3.7). */
+function modelVersion(name: string) {
+  const match = name.match(/gemini-(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Text "flash" models this key can call, newest first, discovered with models.list
+ * (https://ai.google.dev/api/models#method:-models.list) instead of hardcoding ids that
+ * Google retires. Cached for an hour per server instance.
+ */
+async function fallbackModels(exclude: string): Promise<string[]> {
+  if (fallbackCache && Date.now() - fallbackCache.at < 3_600_000) {
+    return fallbackCache.models.filter((model) => model !== exclude);
+  }
+  try {
+    const response = await fetch(`${ENDPOINT}?pageSize=200`, {
+      headers: { "x-goog-api-key": process.env.GEMINI_API_KEY! },
+      signal: AbortSignal.timeout(8_000),
+      cache: "no-store",
+    });
+    if (!response.ok) return [];
+    const data = (await response.json()) as { models?: ModelInfo[] };
+    const models = (data.models ?? [])
+      .filter((model) => model.supportedGenerationMethods?.includes("generateContent"))
+      .map((model) => (model.name ?? "").replace(/^models\//, ""))
+      .filter((name) => /^gemini-[\d.]+-flash(-lite)?$/.test(name))
+      .sort((a, b) => modelVersion(b) - modelVersion(a) || a.length - b.length);
+    fallbackCache = { at: Date.now(), models };
+    return models.filter((model) => model !== exclude);
+  } catch {
+    return [];
+  }
 }
 
 /** Sends a prompt (plus optional images) and returns the parsed JSON answer. */
@@ -69,17 +105,22 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
     generationConfig: { temperature, responseMimeType: "application/json" },
   });
 
-  const models = [model, ...FALLBACK_MODELS.filter((candidate) => candidate !== model)];
-  // Configured model gets one retry; fallbacks get a single attempt each.
-  const attempts = [model, ...models];
+  // Configured model gets one retry; then up to MAX_FALLBACKS other models the key can use.
+  const attempts = [model, model];
   const deadline = Date.now() + TOTAL_BUDGET_MS;
-  let lastStatus = 0;
-  let lastMessage = "";
+  let overloaded = false;
+  let notFoundMessage = "";
+  let fallbacksLoaded = false;
 
   for (let index = 0; index < attempts.length; index++) {
+    if (index === 2 && !fallbacksLoaded) {
+      fallbacksLoaded = true;
+      attempts.push(...(await fallbackModels(model)).slice(0, MAX_FALLBACKS));
+      if (attempts.length === 2) break;
+    }
     const remaining = deadline - Date.now();
     if (remaining < 3_000) break;
-    if (index > 0) await sleep(800);
+    if (index > 0) await sleep(index === 1 ? 2_000 : 800);
 
     let response: Response;
     try {
@@ -91,14 +132,18 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
         cache: "no-store",
       });
     } catch {
-      lastStatus = 504;
+      overloaded = true;
       continue;
     }
 
     const data = (await response.json().catch(() => ({}))) as GeminiResponse;
-    if (RETRYABLE.has(response.status) || response.status === 404) {
-      lastStatus = response.status;
-      lastMessage = data.error?.message ?? "";
+    if (RETRYABLE.has(response.status)) {
+      overloaded = true;
+      continue;
+    }
+    if (response.status === 404) {
+      notFoundMessage ||= data.error?.message ?? "HTTP 404";
+      if (index === 0) index = 1; // no point retrying a model that does not exist
       continue;
     }
     if (response.status === 429) {
@@ -123,8 +168,8 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
     }
   }
 
-  if (lastStatus === 404) {
-    throw new HttpError(502, `Ningún modelo de Gemini está disponible para tu clave (${lastMessage || "HTTP 404"}). Revisa GEMINI_MODEL.`);
+  if (!overloaded && notFoundMessage) {
+    throw new HttpError(502, `El modelo de Gemini no está disponible para tu clave (${notFoundMessage}). Revisa GEMINI_MODEL.`);
   }
   throw new HttpError(503, "Los servidores gratuitos de Gemini están saturados ahora mismo. Inténtalo de nuevo en un par de minutos.");
 }
