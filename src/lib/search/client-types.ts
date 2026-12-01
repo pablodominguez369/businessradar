@@ -1,0 +1,32 @@
+import type { SourceId } from "@/lib/sources/catalog";
+
+/** JSON returned by POST /api/searches and /api/searches/[id]/expand */
+export type SearchApiOutcome =
+  | {
+      status: "completed" | "partial";
+      searchId: string;
+      found: number;
+      incomplete: number;
+      toAnalyze: string[];
+      shortfall: number;
+      notices: string[];
+    }
+  | {
+      status: "stopped";
+      searchId: string | null;
+      source: SourceId;
+      reason: string;
+      found: number;
+    };
+
+export type SourceInfo = {
+  id: SourceId;
+  label: string;
+  description: string;
+  limits: string;
+  policyUrl: string | null;
+  dailySoftLimit: number;
+  required: boolean;
+  enabled: boolean;
+  usedToday: number;
+};

@@ -1,0 +1,59 @@
+name: Import OSM businesses
+
+# Refreshes public.osm_pois from the Geofabrik extract once a month.
+# Requires the repository secrets SUPABASE_URL and SUPABASE_SECRET_KEY.
+on:
+  schedule:
+    - cron: "17 3 5 * *" # day 5 of every month, 03:17 UTC
+  workflow_dispatch:
+  # First import while the work lives on the feature branch (workflow_dispatch only works from main).
+  push:
+    branches: [feat/business-radar-mvp]
+    paths:
+      - ".github/workflows/import-osm-pois.yml"
+      - "scripts/import-osm-pois.mjs"
+
+concurrency:
+  group: osm-import
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OSM_REGION: europe/spain/andalucia
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install osmium
+        run: sudo apt-get update && sudo apt-get install -y osmium-tool
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download the Geofabrik extract
+        run: curl -fsSL --retry 3 -o region.osm.pbf "https://download.geofabrik.de/${OSM_REGION}-latest.osm.pbf"
+
+      - name: Keep only businesses and export them
+        run: |
+          osmium tags-filter region.osm.pbf \
+            nwr/amenity nwr/shop nwr/tourism nwr/office nwr/healthcare nwr/craft \
+            nwr/leisure=fitness_centre,sports_centre,dance \
+            -o pois.osm.pbf --overwrite
+          osmium export pois.osm.pbf -f geojsonseq -a type,id -o pois.geojsonseq --overwrite
+          ls -lh region.osm.pbf pois.osm.pbf pois.geojsonseq
+
+      - name: Upsert into Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/import-osm-pois.mjs pois.geojsonseq
