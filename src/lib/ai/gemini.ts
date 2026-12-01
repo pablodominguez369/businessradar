@@ -157,6 +157,11 @@ export async function generateJson<T>(prompt: string, images: GeminiImage[] = []
       continue;
     }
     if (response.status === 429) {
+      // Free quota used up: Cloudflare can still answer text-only prompts.
+      if (!images.length && cloudflareTextConfigured()) {
+        console.warn("[gemini] quota reached, falling back to Cloudflare");
+        return cloudflareJson<T>(prompt, temperature);
+      }
       throw new HttpError(429, "Se ha alcanzado el límite gratuito de Gemini por minuto o por día. Espera un poco y reinténtalo.");
     }
     if (response.status === 400 || response.status === 403) {

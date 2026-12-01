@@ -226,3 +226,27 @@ export async function brandForDisplay(admin: Admin, brand: BrandKit, mode: "sign
   };
 }
 export type BrandDisplay = Awaited<ReturnType<typeof brandForDisplay>>;
+
+const PICTURE_TYPES = /^image\/(png|jpeg)$/;
+
+/**
+ * Logo and photos as PNG/JPEG data URIs for the preview picture (the image renderer cannot
+ * read WebP and must not fetch arbitrary URLs itself). Images that fail are skipped.
+ */
+export async function brandForPicture(admin: Admin, brand: BrandKit, maxPhotos = 5) {
+  const toDataUri = async (image: BrandImage | null) => {
+    if (!image) return null;
+    const loaded = await imageBytes(admin, image, 3_000_000).catch(() => null);
+    if (!loaded || !PICTURE_TYPES.test(loaded.mimeType)) return null;
+    return `data:${loaded.mimeType};base64,${Buffer.from(loaded.bytes).toString("base64")}`;
+  };
+  const generated = brand.generated.map((path) => ({ kind: "upload" as const, path }));
+  const candidates = [...brand.photos, ...generated].slice(0, maxPhotos + 2);
+  const [logo, ...photos] = await Promise.all([toDataUri(brand.logo), ...candidates.map(toDataUri)]);
+  return {
+    logo,
+    photos: photos.filter((url): url is string => Boolean(url)).slice(0, maxPhotos),
+    generatedCount: generated.length,
+    colors: brand.colors,
+  };
+}

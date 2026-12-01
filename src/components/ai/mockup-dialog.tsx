@@ -30,7 +30,7 @@ export function MockupDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [brand, setBrand] = useState<BrandDisplay | null>(null);
-  const [html, setHtml] = useState<string | null>(null);
+  const [image, setImage] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exists, setExists] = useState(hasMockup);
@@ -50,9 +50,10 @@ export function MockupDialog({
   };
 
   const loadPreview = async () => {
-    const response = await fetch(`/api/companies/${companyId}/mockup`);
-    if (response.ok) setHtml(await response.text());
+    // Cache-busting query so a regenerated preview is not served from the browser cache.
+    setImage(`/api/companies/${companyId}/mockup/image?v=${Date.now()}`);
   };
+
 
   const runGeneration = async () => {
     await call(`/api/companies/${companyId}/mockup`, { method: "POST" });
@@ -98,25 +99,19 @@ export function MockupDialog({
 
   const generate = () => step("La IA está creando la web y sus fotos… (hasta 1 minuto)", runGeneration);
 
-  const openInTab = () => {
-    if (!html) return;
-    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    window.open(url, "_blank", "noopener");
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
 
   return (
     <>
       <Button variant="ghost" onClick={openDialog}>
         <MonitorSmartphone />
-        Simular web con IA
+        Ver cómo quedaría su web
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle>Simulación de web para {companyName}</DialogTitle>
+            <DialogTitle>Cómo quedaría la web de {companyName}</DialogTitle>
             <DialogDescription>
-              Se usan el logo, los colores y las fotos reales del negocio. La IA solo escribe los textos; no inventa imágenes.
+              Es solo una imagen de muestra para enseñársela al cliente: no se crea ni se publica ninguna web. Se usan su logo, sus colores y sus fotos; si faltan fotos, la IA crea fotos de ejemplo.
             </DialogDescription>
           </DialogHeader>
 
@@ -191,32 +186,35 @@ export function MockupDialog({
             {canEdit && aiConfigured && (
               <Button disabled={Boolean(busy)} onClick={() => void generate()}>
                 <Wand2 />
-                {exists ? "Regenerar textos con IA" : "Generar simulación"}
+                {exists ? "Rehacer con IA" : "Crear vista previa"}
               </Button>
             )}
-            {html && (
+            {image && (
               <>
-                <Button variant="outline" onClick={openInTab}>
-                  <MonitorSmartphone />
-                  Abrir a pantalla completa
+                <Button variant="outline" asChild>
+                  <a href={image} target="_blank" rel="noopener">
+                    <MonitorSmartphone />
+                    Ver en grande
+                  </a>
                 </Button>
                 <Button variant="outline" asChild>
-                  <a href={`/api/companies/${companyId}/mockup?download=1`}>
+                  <a href={`/api/companies/${companyId}/mockup/image?download=1`}>
                     <Download />
-                    Descargar HTML
+                    Descargar imagen
                   </a>
                 </Button>
               </>
             )}
-            {!aiConfigured && <p className="text-sm text-muted-foreground">Añade GEMINI_API_KEY en Vercel para generar la simulación.</p>}
+            {!aiConfigured && <p className="text-sm text-muted-foreground">Añade GEMINI_API_KEY en Vercel para crear la vista previa.</p>}
           </div>
 
-          {html && (
-            <iframe
-              title={`Simulación de web de ${companyName}`}
-              srcDoc={html}
-              sandbox=""
-              className="h-[70vh] w-full rounded-lg border bg-white"
+          {image && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={image}
+              alt={`Vista previa de cómo quedaría la web de ${companyName}`}
+              className="w-full rounded-lg border bg-white"
+              onError={() => setError("No se pudo dibujar la vista previa. Pulsa «Rehacer con IA» o inténtalo más tarde.")}
             />
           )}
         </DialogContent>
