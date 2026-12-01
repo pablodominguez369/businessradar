@@ -8,7 +8,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, Tables } from "@/lib/supabase/database.types";
 import { generateJson, geminiConfig } from "./gemini";
 import { pageDigest } from "./page-digest";
-import { deepAnalysisSchema, type DeepAnalysis } from "./schemas";
+import { deepAnalysisSchema, unwrapAnswer, type DeepAnalysis } from "./schemas";
 import { HttpError } from "@/lib/auth";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -57,7 +57,8 @@ export async function runDeepAnalysis(admin: Admin, company: Tables<"companies">
   ].join("\n");
 
   const raw = await generateJson<unknown>(prompt);
-  const parsed = deepAnalysisSchema.safeParse(raw);
+  const parsed = deepAnalysisSchema.safeParse(unwrapAnswer(raw, "summary"));
+  if (!parsed.success) console.warn("[ai] invalid analysis", JSON.stringify(raw).slice(0, 500));
   if (!parsed.success) throw new HttpError(502, "La IA devolvió un análisis incompleto. Inténtalo de nuevo.");
 
   const analysis: DeepAnalysis = {

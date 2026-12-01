@@ -9,7 +9,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, Tables } from "@/lib/supabase/database.types";
 import { generateJson, geminiConfig } from "./gemini";
 import { generateImages, imageGenConfig } from "./images";
-import { mockupContentSchema, type DeepAnalysis, type StoredMockup } from "./schemas";
+import { mockupContentSchema, unwrapAnswer, type DeepAnalysis, type StoredMockup } from "./schemas";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -43,7 +43,7 @@ export async function generateMockup(admin: Admin, company: Tables<"companies">)
     ),
   ].join("\n");
 
-  const parsed = mockupContentSchema.safeParse(await generateJson<unknown>(prompt, [], 0.7));
+  const parsed = mockupContentSchema.safeParse(unwrapAnswer(await generateJson<unknown>(prompt, [], 0.7), "tagline"));
   if (!parsed.success) throw new HttpError(502, "La IA devolvió textos incompletos. Inténtalo de nuevo.");
 
   // The business's own photos come first; generated images only fill the gaps (hero, about, gallery).
