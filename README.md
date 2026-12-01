@@ -56,6 +56,8 @@ cp .env.example .env.local
 | `CLOUDFLARE_ACCOUNT_ID` | **Solo servidor** | ID de tu cuenta gratuita de Cloudflare. Activa la generación de fotos con IA (Workers AI, modelo flux-1-schnell) |
 | `CLOUDFLARE_AI_TOKEN` | **Solo servidor** | API token de Cloudflare con permiso *Workers AI*. Márcalo como *Secret* |
 | `AI_IMAGES_DAILY_LIMIT` | Servidor (opcional) | Tope diario de fotos generadas (por defecto 120, dentro de los 10.000 neurons/día gratis) |
+| `GOOGLE_PLACES_API_KEY` | **Solo servidor** | Clave de Google Cloud con *Places API (New)* activada. Saca las fotos de la ficha de Google Maps del negocio para la vista previa. Requiere cuenta de facturación; restringe la clave a Places API (New). Márcala como *Secret* |
+| `GOOGLE_PLACES_DAILY_LIMIT` | Servidor (opcional) | Tope diario de llamadas a Google Places (por defecto 150). Google solo permite guardar el ID del lugar: las fotos se descargan al dibujar la vista previa y no se almacenan |
 
 ### 4. Desarrollo
 

@@ -13,6 +13,8 @@ export type BrandKit = {
   mood: string | null;
   notes: string[];
   extractedAt: string;
+  /** Google Maps place ID (the only Places data Google allows to store). null = searched, not found. */
+  googlePlaceId?: string | null;
 };
 
 export const EMPTY_BRAND: BrandKit = { logo: null, photos: [], generated: [], colors: null, colorSource: "none", mood: null, notes: [], extractedAt: "" };
@@ -31,5 +33,6 @@ export function normalizeBrand(raw: unknown): BrandKit {
     mood: value.mood ?? null,
     notes: Array.isArray(value.notes) ? value.notes : [],
     extractedAt: value.extractedAt ?? "",
+    googlePlaceId: typeof value.googlePlaceId === "string" || value.googlePlaceId === null ? value.googlePlaceId : undefined,
   };
 }

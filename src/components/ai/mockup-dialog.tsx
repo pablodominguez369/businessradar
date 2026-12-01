@@ -111,7 +111,7 @@ export function MockupDialog({
           <DialogHeader>
             <DialogTitle>Cómo quedaría la web de {companyName}</DialogTitle>
             <DialogDescription>
-              Es solo una imagen de muestra para enseñársela al cliente: no se crea ni se publica ninguna web. Se usan su logo, sus colores y sus fotos; si faltan fotos, la IA crea fotos de ejemplo.
+              Es solo una imagen de muestra para enseñársela al cliente: no se crea ni se publica ninguna web. Se usan su logo, sus colores, las fotos de su web y de su ficha de Google Maps; si faltan, la IA crea fotos de ejemplo. El diseño y la paleta se eligen según el tipo de negocio.
             </DialogDescription>
           </DialogHeader>
 

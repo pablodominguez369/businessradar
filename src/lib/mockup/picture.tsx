@@ -1,15 +1,13 @@
+import type { CSSProperties, ReactNode } from "react";
 import { ImageResponse } from "next/og";
 
-import type { MockupContent } from "@/lib/ai/schemas";
+import type { MockupContent, MockupLayout } from "@/lib/ai/schemas";
 import type { BrandPalette } from "@/lib/brand/types";
 import { readableOn } from "@/lib/mockup/render";
 
 const WIDTH = 1200;
-const DEFAULT_COLORS = {
-  primary: "#7c3aed",
-  secondary: "#1e1b4b",
-  accent: "#f59e0b",
-};
+const PAD = 72;
+const DEFAULT_COLORS: BrandPalette = { primary: "#7c3aed", secondary: "#1e1b4b", accent: "#f59e0b" };
 
 function hex(value: string | undefined, fallback: string) {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
@@ -22,435 +20,457 @@ export function clip(value: string | null | undefined, max: number) {
 }
 
 export type PictureInput = {
-  company: {
-    name: string;
-    address: string | null;
-    city: string | null;
-    phone: string | null;
-    email: string | null;
-  };
-  brand: {
-    logo: string | null;
-    photos: string[];
-    generatedCount: number;
-    colors: BrandPalette | null;
-  };
+  company: { name: string; address: string | null; city: string | null; phone: string | null; email: string | null };
+  brand: { logo: string | null; photos: string[]; generatedCount: number; colors: BrandPalette | null };
   content: MockupContent;
   slug: string;
+  /** Photo credits that must be shown (e.g. Google Maps authors). */
+  credits?: string[];
 };
 
-/** The website preview ("cómo quedaría su web") as one PNG, rendered with next/og. */
-export function renderPreviewPicture({
-  company,
-  brand,
-  content,
-  slug,
-}: PictureInput) {
+type Theme = {
+  layout: MockupLayout;
+  colors: BrandPalette;
+  page: string;
+  text: string;
+  muted: string;
+  surface: string;
+  onPrimary: string;
+  onSecondary: string;
+  onAccent: string;
+  radius: number;
+  upper: boolean;
+};
+
+function themeFor(input: PictureInput): Theme {
+  const layout = input.content.layout ?? "moderno";
+  const source = input.brand.colors ?? input.content.palette ?? DEFAULT_COLORS;
   const colors = {
-    primary: hex(brand.colors?.primary, DEFAULT_COLORS.primary),
-    secondary: hex(brand.colors?.secondary, DEFAULT_COLORS.secondary),
-    accent: hex(brand.colors?.accent, DEFAULT_COLORS.accent),
+    primary: hex(source.primary, DEFAULT_COLORS.primary),
+    secondary: hex(source.secondary, DEFAULT_COLORS.secondary),
+    accent: hex(source.accent, DEFAULT_COLORS.accent),
   };
-  const onPrimary = readableOn(colors.primary);
-  const onSecondary = readableOn(colors.secondary);
-  const onAccent = readableOn(colors.accent);
-  const [hero, about, ...rest] = brand.photos;
-  const gallery = rest.slice(0, 3);
-  const highlights = content.highlights.slice(0, 3);
-  const place = [company.address, company.city].filter(Boolean).join(", ");
-  // Fixed blocks: browser bar 66, header 92, hero 560, about 452, contact 340, disclaimer 50.
-  const height = 1560 + (highlights.length ? 340 : 0) + (gallery.length ? 280 : 0);
+  const base = {
+    layout,
+    colors,
+    onPrimary: readableOn(colors.primary),
+    onSecondary: readableOn(colors.secondary),
+    onAccent: readableOn(colors.accent),
+  };
+  switch (layout) {
+    case "elegante":
+      return { ...base, page: "#111111", text: "#f5f2ec", muted: "#b9b2a6", surface: "#1b1b1b", radius: 2, upper: true };
+    case "calido":
+      return { ...base, page: "#fbf6ee", text: "#3b2f2a", muted: "#7a6a5f", surface: "#ffffff", radius: 28, upper: false };
+    case "minimal":
+      return { ...base, page: "#ffffff", text: "#111827", muted: "#6b7280", surface: "#f5f5f4", radius: 6, upper: false };
+    default:
+      return { ...base, page: "#f8fafc", text: "#0f172a", muted: "#475569", surface: "#ffffff", radius: 18, upper: false };
+  }
+}
 
-  return new ImageResponse(
+const row = (style: CSSProperties = {}): CSSProperties => ({ display: "flex", ...style });
+const col = (style: CSSProperties = {}): CSSProperties => ({ display: "flex", flexDirection: "column", ...style });
+
+function Photo({ src, width, height, radius, fallback }: { src?: string; width: number; height: number; radius: number; fallback: string }) {
+  if (!src) return <div style={row({ width, height, borderRadius: radius, background: fallback, flexShrink: 0 })} />;
+  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+  return <img src={src} width={width} height={height} style={{ width, height, objectFit: "cover", borderRadius: radius, flexShrink: 0 }} />;
+}
+
+function Heading({ children, theme, size = 44, color }: { children: ReactNode; theme: Theme; size?: number; color?: string }) {
+  return (
     <div
-      style={{
-        width: WIDTH,
-        height,
-        display: "flex",
-        flexDirection: "column",
-        background: "#fafafa",
-        color: "#1f2937",
-        fontSize: 22,
-      }}
+      style={row({
+        fontSize: theme.upper ? size * 0.72 : size,
+        letterSpacing: theme.upper ? 6 : -0.5,
+        textTransform: theme.upper ? "uppercase" : "none",
+        color: color ?? (theme.layout === "elegante" ? theme.colors.accent : theme.colors.secondary),
+        marginBottom: 18,
+      })}
     >
-      {/* Browser frame */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          padding: "14px 20px",
-          background: "#e5e7eb",
-        }}
-      >
-        <div
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            background: "#ef4444",
-          }}
-        />
-        <div
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            background: "#f59e0b",
-          }}
-        />
-        <div
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            background: "#22c55e",
-          }}
-        />
-        <div
-          style={{
-            display: "flex",
-            marginLeft: 16,
-            flex: 1,
-            background: "#fff",
-            borderRadius: 8,
-            padding: "6px 14px",
-            fontSize: 18,
-            color: "#6b7280",
-          }}
-        >
-          {`www.${slug}.es`}
-        </div>
-      </div>
-
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "18px 48px",
-          background: colors.secondary,
-          color: onSecondary,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          {brand.logo && (
-            // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-            <img
-              src={brand.logo}
-              height={56}
-              style={{
-                height: 56,
-                maxWidth: 160,
-                objectFit: "contain",
-                background: "#fff",
-                borderRadius: 10,
-                padding: 4,
-              }}
-            />
-          )}
-          <div style={{ display: "flex", fontSize: 30, fontWeight: 700 }}>
-            {clip(company.name, 40)}
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 28, fontSize: 20, opacity: 0.9 }}>
-          <div style={{ display: "flex" }}>Nosotros</div>
-          <div style={{ display: "flex" }}>Qué ofrecemos</div>
-          <div style={{ display: "flex" }}>Contacto</div>
-        </div>
-      </div>
-
-      {/* Hero */}
-      <div
-        style={{
-          display: "flex",
-          position: "relative",
-          height: 560,
-          background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
-          color: "#fff",
-        }}
-      >
-        {hero && (
-          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-          <img
-            src={hero}
-            width={WIDTH}
-            height={560}
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              width: WIDTH,
-              height: 560,
-              objectFit: "cover",
-            }}
-          />
-        )}
-        <div
-          style={{
-            display: "flex",
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: WIDTH,
-            height: 560,
-            background:
-              "linear-gradient(90deg, rgba(0,0,0,0.75), rgba(0,0,0,0.2))",
-          }}
-        />
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            padding: "0 64px",
-            width: 820,
-            position: "relative",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              fontSize: 64,
-              fontWeight: 700,
-              lineHeight: 1.1,
-              marginBottom: 20,
-            }}
-          >
-            {clip(content.tagline, 70)}
-          </div>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 26,
-              lineHeight: 1.45,
-              marginBottom: 32,
-            }}
-          >
-            {clip(content.hero_text, 200)}
-          </div>
-          <div style={{ display: "flex" }}>
-            <div
-              style={{
-                display: "flex",
-                background: colors.accent,
-                color: onAccent,
-                padding: "16px 34px",
-                borderRadius: 999,
-                fontSize: 24,
-                fontWeight: 700,
-              }}
-            >
-              {clip(content.cta_label, 30)}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* About */}
-      <div
-        style={{
-          display: "flex",
-          gap: 48,
-          padding: "56px 64px",
-          alignItems: "center",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 40,
-              fontWeight: 700,
-              color: colors.secondary,
-              marginBottom: 16,
-            }}
-          >
-            {clip(`Sobre ${company.name}`, 40)}
-          </div>
-          <div style={{ display: "flex", fontSize: 22, lineHeight: 1.55 }}>
-            {clip(content.about, 420)}
-          </div>
-        </div>
-        {about ? (
-          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-          <img
-            src={about}
-            width={460}
-            height={340}
-            style={{
-              width: 460,
-              height: 340,
-              objectFit: "cover",
-              borderRadius: 24,
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              width: 460,
-              height: 340,
-              borderRadius: 24,
-              background: `linear-gradient(135deg, ${colors.primary}, ${colors.accent})`,
-            }}
-          />
-        )}
-      </div>
-
-      {/* Highlights */}
-      {highlights.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            padding: "8px 64px 48px",
-            background: "#fff",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              fontSize: 40,
-              fontWeight: 700,
-              color: colors.secondary,
-              margin: "40px 0 24px",
-            }}
-          >
-            Qué ofrecemos
-          </div>
-          <div style={{ display: "flex", gap: 24 }}>
-            {highlights.map((item, index) => (
-              <div
-                key={index}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  flex: 1,
-                  padding: 28,
-                  borderRadius: 20,
-                  background: "#fafafa",
-                  borderTop: `6px solid ${colors.primary}`,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    fontSize: 26,
-                    fontWeight: 700,
-                    color: colors.secondary,
-                    marginBottom: 10,
-                  }}
-                >
-                  {clip(item.title, 40)}
-                </div>
-                <div style={{ display: "flex", fontSize: 20, lineHeight: 1.5 }}>
-                  {clip(item.text, 140)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Gallery */}
-      {gallery.length > 0 && (
-        <div style={{ display: "flex", gap: 16, padding: "40px 64px" }}>
-          {gallery.map((photo, index) => (
-            // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-            <img
-              key={index}
-              src={photo}
-              width={340}
-              height={240}
-              style={{
-                flex: 1,
-                height: 240,
-                objectFit: "cover",
-                borderRadius: 18,
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Contact */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          padding: "48px 64px",
-          background: colors.primary,
-          color: onPrimary,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            fontSize: 40,
-            fontWeight: 700,
-            marginBottom: 24,
-          }}
-        >
-          Visítanos o escríbenos
-        </div>
-        <div style={{ display: "flex", gap: 24 }}>
-          {place && (
-            <ContactBox label="Dónde estamos" value={clip(place, 70)} />
-          )}
-          {company.phone && (
-            <ContactBox label="Teléfono" value={company.phone} />
-          )}
-          {company.email && (
-            <ContactBox label="Email" value={clip(company.email, 40)} />
-          )}
-        </div>
-      </div>
-
-      {/* Disclaimer */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          padding: "14px 24px",
-          background: colors.secondary,
-          color: onSecondary,
-          fontSize: 18,
-        }}
-      >
-        {`Vista previa de propuesta: no es la web real de ${clip(company.name, 40)}${brand.generatedCount ? " · fotos de ejemplo generadas con IA" : ""}`}
-      </div>
-    </div>,
-    { width: WIDTH, height },
+      {children}
+    </div>
   );
 }
 
-function ContactBox({ label, value }: { label: string; value: string }) {
+function Button({ label, theme, ghost = false }: { label: string; theme: Theme; ghost?: boolean }) {
+  return (
+    <div style={row()}>
+      <div
+        style={row({
+          padding: theme.upper ? "16px 36px" : "16px 32px",
+          borderRadius: theme.layout === "elegante" ? 0 : theme.layout === "minimal" ? 6 : 999,
+          background: ghost ? "transparent" : theme.colors.accent,
+          color: ghost ? theme.colors.accent : theme.onAccent,
+          border: `2px solid ${theme.colors.accent}`,
+          fontSize: theme.upper ? 18 : 22,
+          letterSpacing: theme.upper ? 4 : 0,
+          textTransform: theme.upper ? "uppercase" : "none",
+        })}
+      >
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function BrowserBar({ slug }: { slug: string }) {
+  return (
+    <div style={row({ alignItems: "center", gap: 10, padding: "14px 20px", background: "#e5e7eb", flexShrink: 0 })}>
+      {["#ef4444", "#f59e0b", "#22c55e"].map((color) => (
+        <div key={color} style={row({ width: 14, height: 14, borderRadius: 7, background: color })} />
+      ))}
+      <div style={row({ marginLeft: 16, flex: 1, background: "#fff", borderRadius: 8, padding: "6px 14px", fontSize: 18, color: "#6b7280" })}>
+        {`www.${slug}.es`}
+      </div>
+    </div>
+  );
+}
+
+function NavBar({ input, theme, transparent = false }: { input: PictureInput; theme: Theme; transparent?: boolean }) {
+  const color = transparent ? "#ffffff" : theme.layout === "moderno" ? theme.onSecondary : theme.text;
+  const background = transparent ? "transparent" : theme.layout === "moderno" ? theme.colors.secondary : theme.page;
   return (
     <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        flex: 1,
-        padding: 22,
-        borderRadius: 16,
-        background: "rgba(255,255,255,0.14)",
-      }}
+      style={row({
+        height: 96,
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: `0 ${PAD}px`,
+        background,
+        color,
+        flexShrink: 0,
+        position: "relative",
+        borderBottom: theme.layout === "minimal" ? "1px solid #e5e7eb" : "none",
+      })}
     >
-      <div
-        style={{
-          display: "flex",
-          fontSize: 16,
-          letterSpacing: 2,
-          opacity: 0.8,
-          marginBottom: 6,
-        }}
-      >
-        {label.toUpperCase()}
+      <div style={row({ alignItems: "center", gap: 16 })}>
+        {input.brand.logo && (
+          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+          <img src={input.brand.logo} height={52} style={{ height: 52, maxWidth: 150, objectFit: "contain", background: "#fff", borderRadius: 8, padding: 4 }} />
+        )}
+        <div style={row({ fontSize: theme.upper ? 24 : 30, letterSpacing: theme.upper ? 6 : 0, textTransform: theme.upper ? "uppercase" : "none" })}>
+          {clip(input.company.name, 34)}
+        </div>
       </div>
-      <div style={{ display: "flex", fontSize: 24 }}>{value}</div>
+      <div style={row({ gap: 30, fontSize: 19, opacity: 0.85, textTransform: theme.upper ? "uppercase" : "none", letterSpacing: theme.upper ? 3 : 0 })}>
+        <div style={row()}>Inicio</div>
+        <div style={row()}>Nosotros</div>
+        <div style={row()}>Galería</div>
+        <div style={row()}>Contacto</div>
+      </div>
     </div>
+  );
+}
+
+/* ---------- Hero variants ---------- */
+
+const HERO_OVERLAY_HEIGHT = 680;
+
+function HeroOverlay({ input, theme, centered }: { input: PictureInput; theme: Theme; centered: boolean }) {
+  const height = HERO_OVERLAY_HEIGHT;
+  const [hero] = input.brand.photos;
+  return (
+    <div
+      style={col({
+        position: "relative",
+        height,
+        color: "#fff",
+        flexShrink: 0,
+        background: `linear-gradient(135deg, ${theme.colors.primary}, ${theme.colors.secondary})`,
+      })}
+    >
+      {hero && (
+        // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+        <img src={hero} width={WIDTH} height={height} style={{ position: "absolute", top: 0, left: 0, width: WIDTH, height, objectFit: "cover" }} />
+      )}
+      <div
+        style={row({
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: WIDTH,
+          height,
+          background: centered ? "rgba(0,0,0,0.55)" : "linear-gradient(90deg, rgba(0,0,0,0.78), rgba(0,0,0,0.1))",
+        })}
+      />
+      <NavBar input={input} theme={theme} transparent />
+      <div
+        style={col({
+          flex: 1,
+          justifyContent: "center",
+          alignItems: centered ? "center" : "flex-start",
+          padding: `0 ${PAD}px 60px`,
+          position: "relative",
+        })}
+      >
+        {theme.upper && <div style={row({ width: 60, height: 2, background: theme.colors.accent, marginBottom: 28 })} />}
+        <div
+          style={row({
+            fontSize: theme.upper ? 54 : 66,
+            lineHeight: 1.12,
+            maxWidth: centered ? 940 : 760,
+            marginBottom: 22,
+            letterSpacing: theme.upper ? 4 : -1,
+            textTransform: theme.upper ? "uppercase" : "none",
+            textAlign: centered ? "center" : "left",
+            justifyContent: centered ? "center" : "flex-start",
+          })}
+        >
+          {clip(input.content.tagline, 64)}
+        </div>
+        <div
+          style={row({
+            fontSize: 25,
+            lineHeight: 1.5,
+            maxWidth: 720,
+            marginBottom: 34,
+            opacity: 0.92,
+            textAlign: centered ? "center" : "left",
+            justifyContent: centered ? "center" : "flex-start",
+          })}
+        >
+          {clip(input.content.hero_text, 180)}
+        </div>
+        <Button label={clip(input.content.cta_label, 28)} theme={theme} ghost={centered} />
+      </div>
+    </div>
+  );
+}
+
+function HeroSplit({ input, theme }: { input: PictureInput; theme: Theme }) {
+  const [hero] = input.brand.photos;
+  return (
+    <div style={col({ flexShrink: 0 })}>
+      <NavBar input={input} theme={theme} />
+      <div style={row({ height: 600 })}>
+        <div style={col({ width: 600, justifyContent: "center", padding: `0 ${PAD}px`, background: theme.colors.primary, color: theme.onPrimary })}>
+          <div style={row({ fontSize: 56, lineHeight: 1.08, marginBottom: 22, letterSpacing: -1 })}>{clip(input.content.tagline, 60)}</div>
+          <div style={row({ fontSize: 23, lineHeight: 1.5, marginBottom: 34, opacity: 0.92 })}>{clip(input.content.hero_text, 170)}</div>
+          <Button label={clip(input.content.cta_label, 28)} theme={theme} />
+        </div>
+        <Photo src={hero} width={600} height={600} radius={0} fallback={theme.colors.secondary} />
+      </div>
+    </div>
+  );
+}
+
+function HeroMinimal({ input, theme }: { input: PictureInput; theme: Theme }) {
+  const [hero] = input.brand.photos;
+  return (
+    <div style={col({ flexShrink: 0 })}>
+      <NavBar input={input} theme={theme} />
+      <div style={col({ height: 340, justifyContent: "center", padding: `0 ${PAD}px` })}>
+        <div style={row({ fontSize: 18, letterSpacing: 4, color: theme.colors.primary, textTransform: "uppercase", marginBottom: 18 })}>
+          {clip(input.company.city ?? input.company.name, 40)}
+        </div>
+        <div style={row({ fontSize: 66, lineHeight: 1.05, letterSpacing: -2, color: theme.text, maxWidth: 1000, marginBottom: 24 })}>
+          {clip(input.content.tagline, 60)}
+        </div>
+        <div style={row({ alignItems: "center", gap: 40 })}>
+          <div style={row({ fontSize: 23, lineHeight: 1.5, color: theme.muted, maxWidth: 640 })}>{clip(input.content.hero_text, 160)}</div>
+          <Button label={clip(input.content.cta_label, 28)} theme={theme} />
+        </div>
+      </div>
+      <div style={row({ padding: `0 ${PAD}px` })}>
+        <Photo src={hero} width={WIDTH - PAD * 2} height={440} radius={theme.radius} fallback={theme.colors.primary} />
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Shared sections ---------- */
+
+function About({ input, theme, photo, reverse }: { input: PictureInput; theme: Theme; photo?: string; reverse: boolean }) {
+  const text = (
+    <div style={col({ flex: 1 })}>
+      <Heading theme={theme}>{clip(`Sobre ${input.company.name}`, 38)}</Heading>
+      <div style={row({ fontSize: 22, lineHeight: 1.6, color: theme.muted })}>{clip(input.content.about, 400)}</div>
+    </div>
+  );
+  const picture = <Photo src={photo} width={470} height={360} radius={theme.radius} fallback={theme.colors.accent} />;
+  return (
+    <div style={row({ height: 504, gap: 56, padding: `0 ${PAD}px`, alignItems: "center", flexShrink: 0 })}>
+      {reverse ? picture : text}
+      {reverse ? text : picture}
+    </div>
+  );
+}
+
+function Highlights({ input, theme }: { input: PictureInput; theme: Theme }) {
+  const items = input.content.highlights.slice(0, 3);
+  if (!items.length) return null;
+  const card = (item: { title: string; text: string }, index: number) => {
+    const common: CSSProperties = { flex: 1, padding: 30, borderRadius: theme.radius };
+    if (theme.layout === "elegante") {
+      return (
+        <div key={index} style={col({ ...common, borderTop: `1px solid ${theme.colors.accent}`, borderRadius: 0, padding: "30px 8px" })}>
+          <div style={row({ fontSize: 40, color: theme.colors.accent, marginBottom: 14 })}>{`0${index + 1}`}</div>
+          <div style={row({ fontSize: 22, letterSpacing: 3, textTransform: "uppercase", marginBottom: 10 })}>{clip(item.title, 34)}</div>
+          <div style={row({ fontSize: 19, lineHeight: 1.55, color: theme.muted })}>{clip(item.text, 130)}</div>
+        </div>
+      );
+    }
+    if (theme.layout === "moderno") {
+      const background = [theme.colors.primary, theme.colors.secondary, theme.colors.accent][index];
+      return (
+        <div key={index} style={col({ ...common, background, color: readableOn(background) })}>
+          <div style={row({ fontSize: 27, marginBottom: 12 })}>{clip(item.title, 34)}</div>
+          <div style={row({ fontSize: 20, lineHeight: 1.5, opacity: 0.92 })}>{clip(item.text, 130)}</div>
+        </div>
+      );
+    }
+    return (
+      <div key={index} style={col({ ...common, background: theme.surface, border: theme.layout === "minimal" ? "1px solid #e5e7eb" : "none" })}>
+        <div
+          style={row({
+            width: 46,
+            height: 46,
+            borderRadius: 23,
+            background: theme.colors.primary,
+            color: theme.onPrimary,
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 22,
+            marginBottom: 18,
+          })}
+        >
+          {String(index + 1)}
+        </div>
+        <div style={row({ fontSize: 26, color: theme.colors.secondary, marginBottom: 10 })}>{clip(item.title, 34)}</div>
+        <div style={row({ fontSize: 20, lineHeight: 1.5, color: theme.muted })}>{clip(item.text, 130)}</div>
+      </div>
+    );
+  };
+  const background = theme.layout === "calido" ? "#f3eadb" : theme.layout === "elegante" ? theme.surface : "transparent";
+  return (
+    <div style={col({ height: 400, justifyContent: "center", padding: `0 ${PAD}px`, background, flexShrink: 0 })}>
+      <Heading theme={theme}>Qué ofrecemos</Heading>
+      <div style={row({ gap: 24, marginTop: 8 })}>{items.map(card)}</div>
+    </div>
+  );
+}
+
+function galleryHeight(count: number, layout: MockupLayout) {
+  if (!count) return 0;
+  if (layout === "moderno" && count >= 3) return 456 + 72 + 40;
+  return (count === 1 ? 420 : 300) + 72 + 40;
+}
+
+function Gallery({ photos, theme }: { photos: string[]; theme: Theme }) {
+  if (!photos.length) return null;
+  const inner = WIDTH - PAD * 2;
+  const frame = (children: ReactNode) => (
+    <div style={row({ height: galleryHeight(photos.length, theme.layout), gap: 16, padding: `40px ${PAD}px 72px`, flexShrink: 0 })}>{children}</div>
+  );
+  if (theme.layout === "moderno" && photos.length >= 3) {
+    const big = Math.round(inner * 0.58);
+    const small = inner - big - 16;
+    return frame(
+      <>
+        <Photo src={photos[0]} width={big} height={456} radius={theme.radius} fallback={theme.colors.primary} />
+        <div style={col({ gap: 16 })}>
+          <Photo src={photos[1]} width={small} height={220} radius={theme.radius} fallback={theme.colors.primary} />
+          <Photo src={photos[2]} width={small} height={220} radius={theme.radius} fallback={theme.colors.primary} />
+        </div>
+      </>,
+    );
+  }
+  const shown = photos.slice(0, 3);
+  const width = Math.floor((inner - 16 * (shown.length - 1)) / shown.length);
+  return frame(
+    shown.map((photo, index) => (
+      <Photo key={index} src={photo} width={width} height={shown.length === 1 ? 420 : 300} radius={theme.radius} fallback={theme.colors.primary} />
+    )),
+  );
+}
+
+const CONTACT_HEIGHT = 380;
+
+function Contact({ input, theme }: { input: PictureInput; theme: Theme }) {
+  const place = [input.company.address, input.company.city].filter(Boolean).join(", ");
+  const boxes = [
+    place ? { label: "Dónde estamos", value: clip(place, 60) } : null,
+    input.company.phone ? { label: "Teléfono", value: input.company.phone } : null,
+    input.company.email ? { label: "Email", value: clip(input.company.email, 36) } : null,
+  ].filter((box): box is { label: string; value: string } => Boolean(box));
+  const background = theme.layout === "elegante" ? "#000000" : theme.layout === "minimal" ? theme.colors.secondary : theme.colors.primary;
+  const color = readableOn(background);
+  return (
+    <div style={col({ height: CONTACT_HEIGHT, justifyContent: "center", padding: `0 ${PAD}px`, background, color, flexShrink: 0 })}>
+      <Heading theme={theme} color={theme.layout === "elegante" ? theme.colors.accent : color}>
+        Visítanos o escríbenos
+      </Heading>
+      <div style={row({ gap: 24, marginBottom: 32 })}>
+        {boxes.map((box) => (
+          <div key={box.label} style={col({ flex: 1, padding: 24, borderRadius: Math.min(theme.radius, 16), background: "rgba(255,255,255,0.12)" })}>
+            <div style={row({ fontSize: 15, letterSpacing: 3, opacity: 0.75, marginBottom: 8 })}>{box.label.toUpperCase()}</div>
+            <div style={row({ fontSize: 23 })}>{box.value}</div>
+          </div>
+        ))}
+      </div>
+      <Button label={clip(input.content.cta_label, 28)} theme={theme} ghost={theme.layout === "elegante"} />
+    </div>
+  );
+}
+
+const FOOTER_HEIGHT = 56;
+
+function Footer({ input, theme }: { input: PictureInput; theme: Theme }) {
+  const notes = [`Vista previa de propuesta: no es la web real de ${clip(input.company.name, 36)}`];
+  if (input.brand.generatedCount) notes.push("algunas fotos son ejemplos generados con IA");
+  if (input.credits?.length) notes.push(`Fotos: Google Maps (${clip(input.credits.join(", "), 80)})`);
+  return (
+    <div
+      style={row({
+        height: FOOTER_HEIGHT,
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "0 32px",
+        background: theme.colors.secondary,
+        color: theme.onSecondary,
+        fontSize: 16,
+        flexShrink: 0,
+      })}
+    >
+      {clip(notes.join(" · "), 170)}
+    </div>
+  );
+}
+
+/** The website preview ("cómo quedaría su web") as one PNG, rendered with next/og. */
+export function renderPreviewPicture(input: PictureInput) {
+  const theme = themeFor(input);
+  const [, about, ...rest] = input.brand.photos;
+  const gallery = rest.slice(0, 3);
+  const hasHighlights = input.content.highlights.length > 0;
+
+  const hero =
+    theme.layout === "moderno" ? (
+      <HeroSplit input={input} theme={theme} />
+    ) : theme.layout === "minimal" ? (
+      <HeroMinimal input={input} theme={theme} />
+    ) : (
+      <HeroOverlay input={input} theme={theme} centered={theme.layout === "elegante"} />
+    );
+
+  // Every block has a fixed height, so the canvas fits the content exactly.
+  const heroHeight = theme.layout === "moderno" ? 96 + 600 : theme.layout === "minimal" ? 96 + 340 + 440 : HERO_OVERLAY_HEIGHT;
+  const height = 58 + heroHeight + 504 + (hasHighlights ? 400 : 0) + galleryHeight(gallery.length, theme.layout) + CONTACT_HEIGHT + FOOTER_HEIGHT;
+
+  return new ImageResponse(
+    (
+      <div style={col({ width: WIDTH, height, background: theme.page, color: theme.text, fontSize: 22 })}>
+        <BrowserBar slug={input.slug} />
+        {hero}
+        <About input={input} theme={theme} photo={about} reverse={theme.layout === "calido" || theme.layout === "elegante"} />
+        <Highlights input={input} theme={theme} />
+        <Gallery photos={gallery} theme={theme} />
+        <Contact input={input} theme={theme} />
+        <Footer input={input} theme={theme} />
+      </div>
+    ),
+    { width: WIDTH, height },
   );
 }

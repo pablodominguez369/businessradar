@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { generateJson, geminiConfig, type GeminiImage } from "@/lib/ai/gemini";
 import { HttpError } from "@/lib/auth";
+import { findPlaceId, googlePlacesConfig, placePhotoRefs, placePhotos, type PlacePhoto } from "@/lib/sources/google-places";
 import { fetchPublicImage, fetchWebsite } from "@/lib/sources/website-check";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, Tables } from "@/lib/supabase/database.types";
@@ -108,7 +109,7 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
     }
   }
   if (!logo) notes.push("No se ha encontrado logo.");
-  if (photos.length === 0) notes.push("No se han encontrado fotos: la simulación usará fondos de color.");
+  if (photos.length === 0) notes.push("No hay fotos en su web: se usarán las de Google Maps si las hay o, si no, fotos de ejemplo hechas con IA.");
 
   return {
     logo,
@@ -119,6 +120,7 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
     mood,
     notes,
     extractedAt: new Date().toISOString(),
+    googlePlaceId: previous.googlePlaceId,
   };
 }
 
@@ -233,7 +235,7 @@ const PICTURE_TYPES = /^image\/(png|jpeg)$/;
  * Logo and photos as PNG/JPEG data URIs for the preview picture (the image renderer cannot
  * read WebP and must not fetch arbitrary URLs itself). Images that fail are skipped.
  */
-export async function brandForPicture(admin: Admin, brand: BrandKit, maxPhotos = 5) {
+export async function brandForPicture(admin: Admin, brand: BrandKit, extra: PlacePhoto[] = [], maxPhotos = 5) {
   const toDataUri = async (image: BrandImage | null) => {
     if (!image) return null;
     const loaded = await imageBytes(admin, image, 3_000_000).catch(() => null);
@@ -241,12 +243,46 @@ export async function brandForPicture(admin: Admin, brand: BrandKit, maxPhotos =
     return `data:${loaded.mimeType};base64,${Buffer.from(loaded.bytes).toString("base64")}`;
   };
   const generated = brand.generated.map((path) => ({ kind: "upload" as const, path }));
-  const candidates = [...brand.photos, ...generated].slice(0, maxPhotos + 2);
-  const [logo, ...photos] = await Promise.all([toDataUri(brand.logo), ...candidates.map(toDataUri)]);
+  const [logo, ...own] = await Promise.all([toDataUri(brand.logo), ...brand.photos.slice(0, maxPhotos + 2).map(toDataUri)]);
+  const google = extra
+    .filter((photo) => PICTURE_TYPES.test(photo.mimeType))
+    .map((photo) => `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`);
+  const real = [...own.filter((url): url is string => Boolean(url)), ...google].slice(0, maxPhotos);
+  // AI examples only fill the gaps left by real photos.
+  const fill = real.length < maxPhotos ? await Promise.all(generated.slice(0, maxPhotos - real.length).map(toDataUri)) : [];
+  const filled = fill.filter((url): url is string => Boolean(url));
   return {
     logo,
-    photos: photos.filter((url): url is string => Boolean(url)).slice(0, maxPhotos),
-    generatedCount: generated.length,
+    photos: [...real, ...filled],
+    generatedCount: filled.length,
     colors: brand.colors,
+    credits: [...new Set(extra.map((photo) => photo.author).filter((name): name is string => Boolean(name)))],
   };
+}
+
+/**
+ * Photos from the business's Google Maps listing. Finds and stores the place ID the first time
+ * (Google only allows storing the ID); the photos themselves are never saved.
+ */
+export async function googlePhotosFor(admin: Admin, company: Tables<"companies">, brand: BrandKit, max = 4): Promise<PlacePhoto[]> {
+  if (!googlePlacesConfig().configured) return [];
+  let placeId = brand.googlePlaceId;
+  if (placeId === undefined) {
+    placeId = await findPlaceId(company);
+    brand.googlePlaceId = placeId; // keep the caller's copy in sync so later saves don't drop it
+    await saveBrand(admin, company.id, brand);
+  }
+  return placeId ? placePhotos(placeId, max) : [];
+}
+
+/** How many Google Maps photos the business has (one cheap call), without downloading them. */
+export async function googlePhotoCount(admin: Admin, company: Tables<"companies">, brand: BrandKit): Promise<number> {
+  if (!googlePlacesConfig().configured) return 0;
+  let placeId = brand.googlePlaceId;
+  if (placeId === undefined) {
+    placeId = await findPlaceId(company);
+    brand.googlePlaceId = placeId; // keep the caller's copy in sync so later saves don't drop it
+    await saveBrand(admin, company.id, brand);
+  }
+  return placeId ? (await placePhotoRefs(placeId)).length : 0;
 }

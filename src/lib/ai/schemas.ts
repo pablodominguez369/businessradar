@@ -80,6 +80,10 @@ export const deepAnalysisSchema = z
 
 export type DeepAnalysis = z.infer<typeof deepAnalysisSchema> & { model: string; generatedAt: string; websiteRead: boolean };
 
+export const MOCKUP_LAYOUTS = ["elegante", "moderno", "calido", "minimal"] as const;
+export type MockupLayout = (typeof MOCKUP_LAYOUTS)[number];
+const HEX = /^#[0-9a-f]{6}$/i;
+
 export const mockupContentSchema = z.object({
   tagline: text(120),
   hero_text: looseText(300),
@@ -89,6 +93,13 @@ export const mockupContentSchema = z.object({
   cta_hint: looseText(140),
   /** English prompts for the image generator: realistic photos of this kind of business, no text or logos. */
   image_prompts: looseArray(text(400), 4).transform((items) => items.filter(Boolean)),
+  /** Visual layout of the preview picture, chosen by the AI for this kind of business. */
+  layout: looseEnum(MOCKUP_LAYOUTS, "moderno"),
+  /** Suggested palette, used only when the business has no colors of its own. */
+  palette: z
+    .object({ primary: z.string().regex(HEX), secondary: z.string().regex(HEX), accent: z.string().regex(HEX) })
+    .nullable()
+    .catch(null),
 });
 
 export type MockupContent = z.infer<typeof mockupContentSchema>;

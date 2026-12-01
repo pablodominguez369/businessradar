@@ -7,14 +7,14 @@ const dir = process.env.PICTURE_OUT;
 const data = (file: string, type: string) => `data:${type};base64,${readFileSync(`${dir}/${file}`).toString("base64")}`;
 
 describe.skipIf(!dir)("preview picture", () => {
-  it("renders a PNG", async () => {
+  it.each(["elegante", "moderno", "calido", "minimal"] as const)("renders the %s layout", async (layout) => {
     const response = renderPreviewPicture({
       company: { name: "Alboronía", address: "Calle Latorre, 8", city: "Jerez de la Frontera", phone: "+34 956 32 29 15", email: null },
       brand: {
         logo: data("logo.png", "image/png"),
         photos: [0, 1, 2, 3].map((i) => data(`p${i}.jpg`, "image/jpeg")),
         generatedCount: 4,
-        colors: { primary: "#0e5a8c", secondary: "#1f2937", accent: "#f59e0b" },
+        colors: { primary: "#8c3b1e", secondary: "#2b1d16", accent: "#d9a441" },
       },
       content: {
         tagline: "Cocina andaluza de siempre en el centro de Jerez",
@@ -28,11 +28,13 @@ describe.skipIf(!dir)("preview picture", () => {
         cta_label: "Reservar mesa",
         cta_hint: "",
         image_prompts: [],
+        layout,
+        palette: null,
       },
       slug: "alboronia",
     });
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(response.status).toBe(200);
-    writeFileSync(`${dir}/preview.png`, bytes);
+    writeFileSync(`${dir}/preview-${layout}.png`, bytes);
   }, 30_000);
 });

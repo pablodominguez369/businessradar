@@ -13,6 +13,8 @@ const content = {
   cta_label: "Reservar",
   cta_hint: "",
   image_prompts: [],
+  layout: "moderno" as const,
+  palette: null,
 };
 
 describe("brand parsing", () => {

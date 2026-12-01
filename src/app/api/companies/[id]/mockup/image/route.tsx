@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import type { StoredMockup } from "@/lib/ai/schemas";
 import { jsonError } from "@/lib/api";
 import { HttpError } from "@/lib/auth";
-import { brandForPicture } from "@/lib/brand/service";
+import { brandForPicture, googlePhotosFor } from "@/lib/brand/service";
 import { normalizeBrand } from "@/lib/brand/types";
 import { loadCompany } from "@/lib/companies/access";
 import { renderPreviewPicture } from "@/lib/mockup/picture";
@@ -25,7 +25,10 @@ export async function GET(
     if (!mockup?.content)
       throw new HttpError(404, "Todavía no hay vista previa para esta empresa");
 
-    const brand = await brandForPicture(admin, normalizeBrand(company.brand));
+    const kit = normalizeBrand(company.brand);
+    // Google Maps photos are fetched on the fly (Google does not allow storing them).
+    const google = kit.photos.length >= 4 ? [] : await googlePhotosFor(admin, company, kit, 4 - kit.photos.length).catch(() => []);
+    const brand = await brandForPicture(admin, kit, google);
     const slug =
       company.name
         .normalize("NFD")
