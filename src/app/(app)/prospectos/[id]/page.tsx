@@ -133,6 +133,7 @@ export default async function ProspectPage({ params }: PageProps<"/prospectos/[i
         <div className="grid content-start gap-6">
           <ContactCard
             company={{
+              name: company.name,
               phone: company.phone,
               email: company.email,
               website: company.website,

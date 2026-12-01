@@ -125,11 +125,11 @@ export function mapOsmElement(element: OsmElement, sectors: Sector[], checkedAt:
   if (!website) {
     signals.push({
       code: "no_website",
-      label: "Sin página web",
+      label: "Sin web en OpenStreetMap",
       kind: "inference",
       evidence: socials.length
-        ? "OpenStreetMap no registra web propia; solo perfiles en redes sociales."
-        : "OpenStreetMap no registra ninguna web para este negocio.",
+        ? "OpenStreetMap no registra web propia; solo perfiles en redes sociales. Pendiente de buscarla por su nombre."
+        : "OpenStreetMap no registra ninguna web para este negocio. Pendiente de buscarla por su nombre.",
       source: "osm_overpass",
       strength: socials.length ? 0.8 : 1,
     });

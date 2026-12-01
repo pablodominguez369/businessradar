@@ -22,6 +22,7 @@ export function ContactCard({
   company,
 }: {
   company: {
+    name: string;
     phone: string | null;
     email: string | null;
     website: string | null;
@@ -64,7 +65,17 @@ export function ContactCard({
               {company.website.replace(/^https?:\/\//, "")}
             </a>
           ) : (
-            <span className="text-muted-foreground">Sin web conocida</span>
+            <span className="text-muted-foreground">
+              Sin web conocida ·{" "}
+              <a
+                href={`https://www.google.com/search?q=${encodeURIComponent([company.name, company.city ?? company.province].filter(Boolean).join(" "))}`}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                comprobar en Google <ExternalLink className="size-3" />
+              </a>
+            </span>
           )}
           <Unverified field="website" unverified={company.unverified} />
         </p>

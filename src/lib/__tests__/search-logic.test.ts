@@ -274,3 +274,35 @@ describe("csv export", async () => {
     expect(csv).toContain("'=HYPERLINK(1)");
   });
 });
+
+describe("website discovery matching", async () => {
+  const { domainCandidates, pageMatchesBusiness } = await import("@/lib/sources/website-matching");
+
+  it("builds domains from the business name", () => {
+    expect(domainCandidates("Tabanco El Pasaje")).toEqual([
+      "tabancoelpasaje.es",
+      "tabancoelpasaje.com",
+      "elpasaje.es",
+      "elpasaje.com",
+      "pasaje.es",
+      "pasaje.com",
+    ]);
+    expect(domainCandidates("Café Bar Wimpy")).toContain("cafebarwimpy.es");
+    expect(domainCandidates("Bar")).toEqual([]);
+  });
+
+  const business = { name: "Tabanco El Pasaje", phone: "+34 956 33 33 59", locationHints: ["Jerez de la Frontera"] };
+
+  it("accepts a homepage with the name and the town", () => {
+    expect(pageMatchesBusiness("<title>Tabanco El Pasaje</title><p>Calle Santa María, Jerez</p>", business)).toBe(true);
+  });
+
+  it("accepts a homepage with the name and the phone", () => {
+    expect(pageMatchesBusiness("<h1>El Pasaje</h1><a href='tel:956333359'>Llámanos</a>", business)).toBe(true);
+  });
+
+  it("rejects parked domains and namesakes elsewhere", () => {
+    expect(pageMatchesBusiness("<title>pasaje.es is for sale</title>", business)).toBe(false);
+    expect(pageMatchesBusiness("<title>Restaurante El Pasaje</title><p>Madrid</p>", business)).toBe(false);
+  });
+});

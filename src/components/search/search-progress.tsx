@@ -30,7 +30,7 @@ export function SearchProgress({
     const label =
       state.phase === "querying"
         ? "Buscando negocios en la zona y puntuando prospectos…"
-        : `Analizando webs oficiales · ${state.done} de ${state.total}`;
+        : `Buscando y analizando webs · ${state.done} de ${state.total}`;
     const value = state.phase === "querying" ? 10 : 15 + (85 * state.done) / Math.max(1, state.total);
     return (
       <div className="grid gap-3 rounded-xl border bg-card p-4" aria-live="polite">

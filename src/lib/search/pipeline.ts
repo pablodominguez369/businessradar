@@ -12,6 +12,7 @@ import { geocodeZone } from "@/lib/sources/nominatim";
 import { mapOsmElement, type CompanyDraft } from "@/lib/sources/osm-mapper";
 import { queryLocalPois, radiusToBbox, type SearchArea } from "@/lib/sources/osm-pois";
 import { analyzeWebsite } from "@/lib/sources/website-analysis";
+import { discoverWebsite } from "@/lib/sources/website-discovery";
 import { fetchWebsite } from "@/lib/sources/website-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, TablesInsert } from "@/lib/supabase/database.types";
@@ -168,7 +169,7 @@ async function persistDrafts(
   const refs = drafts.map((draft) => draft.source_ref);
   const { data: byRef } = await admin
     .from("companies")
-    .select("id, source_ref, stage, is_saved")
+    .select("id, source_ref, stage, is_saved, website")
     .eq("owner_id", user.id)
     .eq("primary_source", "osm_overpass")
     .in("source_ref", refs);
@@ -190,7 +191,10 @@ async function persistDrafts(
     const sameRef = refMap.get(draft.source_ref);
 
     if (sameRef) {
-      await admin.from("companies").update(refreshFields(row)).eq("id", sameRef.id);
+      // A website found earlier (OSM or discovery) is never wiped by an OSM record that lacks it.
+      if (!(sameRef.website && !row.website)) {
+        await admin.from("companies").update(refreshFields(row)).eq("id", sameRef.id);
+      }
       results.push({
         companyId: sameRef.id,
         wasSaved: sameRef.is_saved,
@@ -305,6 +309,8 @@ async function collectDrafts(admin: Admin, request: SearchRequest, radiusFactor:
   const seen = new Set<string>();
   const drafts: CompanyDraft[] = [];
   for (const element of elements) {
+    // Chains and franchises (OSM brand tags) decide their web presence centrally: not prospects.
+    if (element.tags?.brand || element.tags?.["brand:wikidata"]) continue;
     const draft = mapOsmElement(element, sectors, checkedAt);
     if (!draft || seen.has(draft.source_ref)) continue;
     seen.add(draft.source_ref);
@@ -390,17 +396,14 @@ export async function runSearch(
     // Website analysis happens in follow-up batches (keeps each request short on serverless).
     let toAnalyze: string[] = [];
     if (enabled.includes("website_check")) {
-      const { data } = await admin
-        .from("search_results")
-        .select("company_id, companies!inner(website)")
-        .eq("search_id", searchId!)
-        .not("companies.website", "is", null);
+      // Companies with a website get it analyzed; the rest get a search for their website first.
+      const { data } = await admin.from("search_results").select("company_id").eq("search_id", searchId!);
       toAnalyze = (data ?? []).map((row) => row.company_id);
       const used = usage.website_check ?? 0;
       const limit = SOURCES.website_check.dailySoftLimit;
       if (used + toAnalyze.length > limit) {
         notices.push(
-          `El análisis web está limitado a ${limit} webs al día (${used} usadas). Solo se analizarán ${Math.max(0, limit - used)}.`,
+          `El análisis web está limitado a ${limit} empresas al día (${used} usadas). Solo se analizarán ${Math.max(0, limit - used)}.`,
         );
         toAnalyze = toAnalyze.slice(0, Math.max(0, limit - used));
       }
@@ -462,6 +465,47 @@ function mergeUsage(a: Partial<Record<SourceId, number>>, b: Partial<Record<Sour
 
 export const ANALYZE_BATCH_SIZE = 6;
 
+/** Town names that a discovered website must mention (the company's city, else the search zone). */
+function hints(company: { city: string | null; province: string | null }, zone?: SearchRequest["zone"]) {
+  const preset = zone?.presetId ? ZONE_PRESETS.find((item) => item.id === zone.presetId) : undefined;
+  return [company.city, zone?.place, preset?.query, company.province].filter((value): value is string => Boolean(value));
+}
+
+/** No website in OSM nor under the domains built from the name: the signal now says so. */
+async function markWebsiteNotFound(
+  admin: Admin,
+  companyId: string,
+  signals: Signal[],
+  tried: string[],
+  weights: ScoringWeights,
+  services: ServiceId[],
+  company: { website: string | null; phone: string | null; email: string | null; socials: string[]; unverified_fields: string[] },
+) {
+  if (tried.length === 0) return;
+  const updated = signals.map((signal) =>
+    signal.code === "no_website"
+      ? {
+          ...signal,
+          label: "Sin página web",
+          evidence: `No consta en OpenStreetMap y no se ha encontrado en ${tried.join(", ")}. Puede tener una web con otro nombre: compruébalo antes de contactar.`,
+        }
+      : signal,
+  );
+  const evaluation = evaluateCompany({ ...company, signals: updated }, weights, services);
+  await admin
+    .from("companies")
+    .update({
+      signals: updated as unknown as Json,
+      score: evaluation.score,
+      score_factors: evaluation.score_factors as unknown as Json,
+      confidence: evaluation.confidence,
+      recommended_services: evaluation.recommended_services,
+      recommendation_reason: evaluation.recommendation_reason,
+      checked_at: new Date().toISOString(),
+    })
+    .eq("id", companyId);
+}
+
 export async function analyzeBatch(user: CurrentUser, searchId: string, companyIds: string[]) {
   const admin = createAdminClient();
   const { data: search } = await admin.from("searches").select("id, owner_id, params, usage").eq("id", searchId).single();
@@ -494,26 +538,50 @@ export async function analyzeBatch(user: CurrentUser, searchId: string, companyI
 
   const outcomes = await Promise.all(
     (companies ?? []).map(async (company) => {
-      if (!company.website) return { id: company.id, analyzed: false };
       const traits = (company.sector_id && SECTOR_BY_ID[company.sector_id]?.traits) || [];
-      const fetched = await fetchWebsite(company.website);
+      let website = company.website;
+      let fetched: Awaited<ReturnType<typeof fetchWebsite>>;
+      let baseSignals = (company.signals as unknown as Signal[]) ?? [];
+      let unverifiedFields = company.unverified_fields;
+      let discoveredFrom: string | null = null;
+
+      if (!website) {
+        const discovery = await discoverWebsite({ name: company.name, phone: company.phone, locationHints: hints(company, (search.params as unknown as SearchRequest).zone) });
+        if (!discovery.found) {
+          await markWebsiteNotFound(admin, company.id, baseSignals, discovery.tried, settings.weights, services, company);
+          return { id: company.id, analyzed: discovery.tried.length > 0 };
+        }
+        website = discovery.url;
+        fetched = discovery.fetched;
+        discoveredFrom = discovery.url;
+        baseSignals = baseSignals.filter((signal) => signal.code !== "no_website");
+        // Found by its name, not published by the business itself in OSM: shown as unverified.
+        unverifiedFields = [...new Set([...unverifiedFields, "website"])];
+      } else {
+        fetched = await fetchWebsite(website);
+      }
+
       const analysis = analyzeWebsite(fetched, traits);
-      const merged = mergeWebsiteAnalysis(
+      const mergedRaw = mergeWebsiteAnalysis(
         {
-          website: company.website,
+          website,
           phone: company.phone,
           email: company.email,
           socials: company.socials,
-          signals: (company.signals as unknown as Signal[]) ?? [],
-          unverified_fields: company.unverified_fields,
+          signals: baseSignals,
+          unverified_fields: unverifiedFields,
         },
         analysis,
       );
+      const merged = discoveredFrom
+        ? { ...mergedRaw, unverified_fields: [...new Set([...mergedRaw.unverified_fields, "website"])] }
+        : mergedRaw;
       const evaluation = evaluateCompany(merged, settings.weights, services);
       const sources: unknown[] = Array.isArray(company.sources) ? company.sources : [];
       await admin
         .from("companies")
         .update({
+          website,
           phone: merged.phone,
           email: merged.email,
           socials: merged.socials,
@@ -529,7 +597,12 @@ export async function analyzeBatch(user: CurrentUser, searchId: string, companyI
           checked_at: new Date().toISOString(),
           sources: [
             ...sources.filter((item) => (item as { source?: string }).source !== "website_check"),
-            { source: "website_check", ref: company.website, checked_at: new Date().toISOString(), url: company.website },
+            {
+              source: "website_check",
+              ref: discoveredFrom ? `${website} (encontrada a partir del nombre)` : website,
+              checked_at: new Date().toISOString(),
+              url: website,
+            },
           ] as unknown as Json,
         })
         .eq("id", company.id);

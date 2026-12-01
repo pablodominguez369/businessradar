@@ -15,7 +15,7 @@ import { createClient } from "@supabase/supabase-js";
 const CATEGORY_KEYS = ["amenity", "shop", "tourism", "office", "healthcare", "leisure", "craft"];
 const LEISURE_VALUES = new Set(["fitness_centre", "sports_centre", "dance"]);
 // Tags kept besides the categories: what src/lib/sources/osm-mapper.ts reads.
-const KEPT_TAGS = /^(name|website|url|phone|mobile|email|facebook|instagram|start_date|opening_date|end_date|opening_hours|contact:.+|addr:.+|(disused|was|abandoned|demolished):.+)$/;
+const KEPT_TAGS = /^(name|brand|brand:wikidata|operator|website|url|phone|mobile|email|facebook|instagram|start_date|opening_date|end_date|opening_hours|contact:.+|addr:.+|(disused|was|abandoned|demolished):.+)$/;
 const BATCH_SIZE = 500;
 // Safety net: a broken extract must never wipe the table.
 const MIN_ROWS_TO_PRUNE = 5000;
