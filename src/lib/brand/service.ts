@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto";
 
 import { generateJson, geminiConfig, type GeminiImage } from "@/lib/ai/gemini";
 import { HttpError } from "@/lib/auth";
-import { findPlaceId, googlePlacesConfig, placePhotoRefs, placePhotos, type PlacePhoto } from "@/lib/sources/google-places";
+import { findPlaceId, googlePlacesConfig, placePhotos, type PlacePhoto } from "@/lib/sources/google-places";
 import { fetchPublicImage, fetchWebsite } from "@/lib/sources/website-check";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Json, Tables } from "@/lib/supabase/database.types";
+import { logoColors, prepareImage, toDataUri } from "./image-tools";
 import { brandHintsFromHtml, colorsFromText, isValidHex, pickPalette } from "./parse";
 import { MAX_PHOTOS, normalizeBrand, type BrandImage, type BrandKit, type BrandPalette } from "./types";
 
@@ -26,19 +27,23 @@ async function imageBytes(admin: Admin, image: BrandImage, maxBytes = 3_000_000)
 }
 
 async function imagesForAi(admin: Admin, images: BrandImage[]): Promise<GeminiImage[]> {
-  const loaded = await Promise.all(images.map((image) => imageBytes(admin, image).catch(() => null)));
-  return loaded
-    .filter((item): item is { mimeType: string; bytes: Uint8Array } => Boolean(item && RASTER.test(item.mimeType)))
-    .map((item) => ({ mimeType: item.mimeType, base64: Buffer.from(item.bytes).toString("base64") }));
+  const loaded = await Promise.all(
+    images.map(async (image) => {
+      const raw = await imageBytes(admin, image).catch(() => null);
+      return raw ? prepareImage(raw.bytes, { maxWidth: 768, minSide: 16 }) : null;
+    }),
+  );
+  return loaded.filter((item) => item !== null).map((item) => ({ mimeType: item.mimeType, base64: Buffer.from(item.bytes).toString("base64") }));
 }
 
 /** Asks the AI for the brand palette looking at the logo (and a couple of photos). */
-async function paletteFromImages(admin: Admin, name: string, logo: BrandImage, photos: BrandImage[]) {
+async function paletteFromImages(admin: Admin, name: string, logo: BrandImage, photos: BrandImage[], measured: string[] = []) {
   const images = await imagesForAi(admin, [logo, ...photos.slice(0, 2)]);
   if (images.length === 0) return null;
   const answer = await generateJson<{ primary?: string; secondary?: string; accent?: string; mood?: string }>(
     [
       `Eres diseñador web. La primera imagen es el logo de "${name}"; las demás, si hay, son fotos del negocio.`,
+      measured.length ? `Colores medidos en los píxeles del logo, de más a menos presentes: ${measured.slice(0, 5).join(", ")}. Úsalos tal cual si encajan.` : "",
       "Devuelve SOLO un JSON con la paleta de marca para su web: {\"primary\":\"#RRGGBB\",\"secondary\":\"#RRGGBB\",\"accent\":\"#RRGGBB\",\"mood\":\"3-6 palabras sobre el estilo visual\"}.",
       "primary = color dominante del logo; secondary = segundo color del logo o uno que combine; accent = color para botones con buen contraste. Usa colores que existan en las imágenes, no inventes una marca nueva.",
     ].join("\n"),
@@ -57,6 +62,7 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
   let logo: BrandImage | null = previous.logo?.kind === "upload" ? previous.logo : null;
   const photos: BrandImage[] = previous.photos.filter((photo) => photo.kind === "upload");
   let cssColors: string[] = [];
+  let measured: string[] = [];
 
   if (company.website) {
     const page = await fetchWebsite(company.website);
@@ -71,8 +77,10 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
 
       if (!logo) {
         for (const url of hints.logoUrls) {
-          const image = await fetchPublicImage(url, 1_000_000);
+          const image = await fetchPublicImage(url, 1_500_000);
           if (!image.ok) continue;
+          // Tiny favicons make blurry logos: only accept images the renderer can scale decently.
+          if (!(await prepareImage(image.bytes, { minSide: 48, keepAlpha: true }))) continue;
           logo = { kind: "url", url: image.finalUrl };
           if (image.mimeType === "image/svg+xml") cssColors = [...colorsFromText(new TextDecoder().decode(image.bytes)), ...cssColors];
           break;
@@ -92,13 +100,19 @@ export async function extractBrand(admin: Admin, company: Tables<"companies">): 
     notes.push("No tiene web conocida: sube su logo y algunas fotos (por ejemplo, guardadas de su Instagram o Facebook).");
   }
 
-  let colors = pickPalette(cssColors);
-  let colorSource: BrandKit["colorSource"] = colors ? "website" : "none";
+  if (logo) {
+    const raw = await imageBytes(admin, logo).catch(() => null);
+    if (raw) measured = await logoColors(raw.bytes);
+    if (measured.length) notes.push(`Colores medidos en el logo: ${measured.slice(0, 3).join(", ")}.`);
+  }
+  // The logo's own pixels beat the stylesheet (CSS often carries theme or plugin colors).
+  let colors = pickPalette([...measured, ...cssColors]);
+  let colorSource: BrandKit["colorSource"] = !colors ? "none" : measured.length ? "logo" : "website";
   let mood: string | null = previous.mood;
 
   if (logo && geminiConfig().configured) {
     try {
-      const fromAi = await paletteFromImages(admin, company.name, logo, photos);
+      const fromAi = await paletteFromImages(admin, company.name, logo, photos, measured);
       if (fromAi) {
         colors = fromAi.colors;
         colorSource = "ai";
@@ -155,9 +169,15 @@ export async function addUpload(admin: Admin, company: Tables<"companies">, kind
   if (kind === "logo") {
     if (brand.logo?.kind === "upload") stale.push(brand.logo.path);
     brand.logo = { kind: "upload", path };
+    const measured = await logoColors(bytes);
+    const fromPixels = pickPalette(measured);
+    if (fromPixels) {
+      brand.colors = fromPixels;
+      brand.colorSource = "logo";
+    }
     if (geminiConfig().configured) {
       try {
-        const fromAi = await paletteFromImages(admin, company.name, brand.logo, brand.photos);
+        const fromAi = await paletteFromImages(admin, company.name, brand.logo, brand.photos, measured);
         if (fromAi) {
           brand.colors = fromAi.colors;
           brand.colorSource = "ai";
@@ -229,34 +249,63 @@ export async function brandForDisplay(admin: Admin, brand: BrandKit, mode: "sign
 }
 export type BrandDisplay = Awaited<ReturnType<typeof brandForDisplay>>;
 
-const PICTURE_TYPES = /^image\/(png|jpeg)$/;
+export type PoolPhoto = { mimeType: "image/jpeg" | "image/png"; bytes: Uint8Array; source: "own" | "google" | "generated"; author: string | null };
+
+/** Photos of the preview: up to MAX_PHOTOS own (website or uploaded), then Google Maps to fill. */
+export const POOL_SIZE = 8;
+const GOOGLE_MAX = 4;
 
 /**
- * Logo and photos as PNG/JPEG data URIs for the preview picture (the image renderer cannot
- * read WebP and must not fetch arbitrary URLs itself). Images that fail are skipped.
+ * The business's real photos in a stable order (own first, then Google Maps), normalized to small
+ * JPEGs. Generation and rendering both use it, so the photo numbers the AI picks point to the same
+ * pictures later. Google photos are fetched on the fly and never stored (Google ToS).
  */
-export async function brandForPicture(admin: Admin, brand: BrandKit, extra: PlacePhoto[] = [], maxPhotos = 5) {
-  const toDataUri = async (image: BrandImage | null) => {
-    if (!image) return null;
-    const loaded = await imageBytes(admin, image, 3_000_000).catch(() => null);
-    if (!loaded || !PICTURE_TYPES.test(loaded.mimeType)) return null;
-    return `data:${loaded.mimeType};base64,${Buffer.from(loaded.bytes).toString("base64")}`;
-  };
-  const generated = brand.generated.map((path) => ({ kind: "upload" as const, path }));
-  const [logo, ...own] = await Promise.all([toDataUri(brand.logo), ...brand.photos.slice(0, maxPhotos + 2).map(toDataUri)]);
-  const google = extra
-    .filter((photo) => PICTURE_TYPES.test(photo.mimeType))
-    .map((photo) => `data:${photo.mimeType};base64,${Buffer.from(photo.bytes).toString("base64")}`);
-  const real = [...own.filter((url): url is string => Boolean(url)), ...google].slice(0, maxPhotos);
-  // AI examples only fill the gaps left by real photos.
-  const fill = real.length < maxPhotos ? await Promise.all(generated.slice(0, maxPhotos - real.length).map(toDataUri)) : [];
-  const filled = fill.filter((url): url is string => Boolean(url));
+export async function realPhotoPool(admin: Admin, company: Tables<"companies">, brand: BrandKit): Promise<PoolPhoto[]> {
+  const own = await Promise.all(
+    brand.photos.slice(0, MAX_PHOTOS).map(async (image) => {
+      const raw = await imageBytes(admin, image, 6_000_000).catch(() => null);
+      const prepared = raw ? await prepareImage(raw.bytes) : null;
+      return prepared ? { mimeType: prepared.mimeType, bytes: prepared.bytes, source: "own" as const, author: null } : null;
+    }),
+  );
+  const photos: PoolPhoto[] = own.filter((photo) => photo !== null);
+  const googleWanted = Math.min(GOOGLE_MAX, POOL_SIZE - photos.length);
+  if (googleWanted > 0) {
+    const google = await googlePhotosFor(admin, company, brand, googleWanted).catch(() => []);
+    for (const photo of google) {
+      const prepared = await prepareImage(photo.bytes);
+      if (prepared) photos.push({ mimeType: prepared.mimeType, bytes: prepared.bytes, source: "google", author: photo.author });
+    }
+  }
+  return photos.slice(0, POOL_SIZE);
+}
+
+/** AI-generated example photos (stored), normalized like the real ones. */
+export async function generatedPhotos(admin: Admin, brand: BrandKit, max: number): Promise<PoolPhoto[]> {
+  const loaded = await Promise.all(
+    brand.generated.slice(0, Math.max(0, max)).map(async (path) => {
+      const raw = await imageBytes(admin, { kind: "upload", path }).catch(() => null);
+      const prepared = raw ? await prepareImage(raw.bytes) : null;
+      return prepared ? { mimeType: prepared.mimeType, bytes: prepared.bytes, source: "generated" as const, author: null } : null;
+    }),
+  );
+  return loaded.filter((photo) => photo !== null);
+}
+
+/** Logo and photos as data URIs for the preview picture (the renderer must not fetch URLs itself). */
+export async function brandForPicture(admin: Admin, company: Tables<"companies">, brand: BrandKit) {
+  const rawLogo = brand.logo ? await imageBytes(admin, brand.logo, 3_000_000).catch(() => null) : null;
+  const logo = rawLogo ? await prepareImage(rawLogo.bytes, { maxWidth: 480, keepAlpha: true, minSide: 16 }) : null;
+  const real = await realPhotoPool(admin, company, brand);
+  const fill = await generatedPhotos(admin, brand, POOL_SIZE - real.length);
   return {
-    logo,
-    photos: [...real, ...filled],
-    generatedCount: filled.length,
+    logo: logo ? toDataUri(logo) : null,
+    /** Index-stable: real photos first (the AI's photo numbers refer to these), then AI examples. */
+    photos: [...real, ...fill].map(toDataUri),
+    realCount: real.length,
+    generatedCount: fill.length,
     colors: brand.colors,
-    credits: [...new Set(extra.map((photo) => photo.author).filter((name): name is string => Boolean(name)))],
+    credits: [...new Set(real.map((photo) => photo.author).filter((name): name is string => Boolean(name)))],
   };
 }
 
@@ -273,16 +322,4 @@ export async function googlePhotosFor(admin: Admin, company: Tables<"companies">
     await saveBrand(admin, company.id, brand);
   }
   return placeId ? placePhotos(placeId, max) : [];
-}
-
-/** How many Google Maps photos the business has (one cheap call), without downloading them. */
-export async function googlePhotoCount(admin: Admin, company: Tables<"companies">, brand: BrandKit): Promise<number> {
-  if (!googlePlacesConfig().configured) return 0;
-  let placeId = brand.googlePlaceId;
-  if (placeId === undefined) {
-    placeId = await findPlaceId(company);
-    brand.googlePlaceId = placeId; // keep the caller's copy in sync so later saves don't drop it
-    await saveBrand(admin, company.id, brand);
-  }
-  return placeId ? (await placePhotoRefs(placeId)).length : 0;
 }
