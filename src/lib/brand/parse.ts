@@ -88,11 +88,22 @@ export function brandHintsFromHtml(html: string, baseUrl: string): HtmlBrandHint
     metas.find((tag) => (attr(tag, "property") ?? attr(tag, "name"))?.toLowerCase() === key) ?? null;
   const ogImage = absolute(meta("og:image") ? attr(meta("og:image")!, "content") : null, baseUrl);
   const themeRaw = meta("theme-color") ? attr(meta("theme-color")!, "content") : null;
-  const themeColor = themeRaw && /^#[0-9a-f]{3,6}$/i.test(themeRaw) ? expandHex(themeRaw) : null;
+  const tileRaw = meta("msapplication-tilecolor") ? attr(meta("msapplication-tilecolor")!, "content") : null;
+  const themeColor = [themeRaw, tileRaw]
+    .filter((value): value is string => Boolean(value) && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value!.trim()))
+    .map((value) => expandHex(value.trim()))
+    .find(isBrandColor) ?? null;
 
+  const imgSrc = (tag: string) => absolute(attr(tag, "data-src") ?? attr(tag, "src"), baseUrl);
+  // Strongest signals first: schema.org / WordPress custom logo, then <img> marked as logo, then the first image of <header>.
+  const jsonLdLogos = [...head.matchAll(/"logo"\s*:\s*(?:\{[^}]*?"url"\s*:\s*)?"([^"]+)"/gi)].map((match) => absolute(match[1].replace(/\\\//g, "/"), baseUrl));
+  const itemprop = images.filter((tag) => /itemprop\s*=\s*["']?logo/i.test(tag) || /custom-logo/i.test(attr(tag, "class") ?? "")).map(imgSrc);
   const logoFromImg = images
-    .filter((tag) => /logo/i.test(`${attr(tag, "class") ?? ""} ${attr(tag, "id") ?? ""} ${attr(tag, "alt") ?? ""} ${attr(tag, "src") ?? ""}`))
-    .map((tag) => absolute(attr(tag, "src") ?? attr(tag, "data-src"), baseUrl));
+    .filter((tag) => /logo|brand/i.test(`${attr(tag, "class") ?? ""} ${attr(tag, "id") ?? ""} ${attr(tag, "alt") ?? ""} ${attr(tag, "src") ?? ""}`))
+    .map(imgSrc);
+  const headerBlock = head.match(/<header\b[\s\S]*?<\/header>/i)?.[0] ?? "";
+  const headerImg = [...headerBlock.matchAll(/<img\b[^>]*>/gi)].slice(0, 1).map((match) => imgSrc(match[0]));
+  const ogLogo = meta("og:logo") ? absolute(attr(meta("og:logo")!, "content"), baseUrl) : null;
   const icons = links
     .filter((tag) => /apple-touch-icon|icon/i.test(attr(tag, "rel") ?? ""))
     .sort((a, b) => Number(/apple-touch-icon/i.test(attr(b, "rel") ?? "")) - Number(/apple-touch-icon/i.test(attr(a, "rel") ?? "")))
@@ -119,7 +130,7 @@ export function brandHintsFromHtml(html: string, baseUrl: string): HtmlBrandHint
 
   const unique = (values: Array<string | null>) => [...new Set(values.filter((value): value is string => Boolean(value)))];
   return {
-    logoUrls: unique([...logoFromImg, ...icons]).slice(0, 4),
+    logoUrls: unique([...jsonLdLogos, ogLogo, ...itemprop, ...logoFromImg, ...headerImg, ...icons]).slice(0, 6),
     photoUrls: unique([ogImage, ...photos]).slice(0, 10),
     themeColor,
     stylesheetUrls: stylesheetUrls.slice(0, 2),

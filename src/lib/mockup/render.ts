@@ -4,6 +4,7 @@
  */
 import type { MockupContent } from "@/lib/ai/schemas";
 import type { BrandPalette } from "@/lib/brand/types";
+import { NAV_LABELS } from "@/lib/mockup/plan";
 
 export type MockupInput = {
   name: string;
@@ -66,6 +67,9 @@ export function renderMockupHtml(input: MockupInput) {
   const heroPhoto = photos[0];
   const aboutPhoto = photos[1] ?? photos[0];
   const gallery = photos.slice(2, 8);
+  const catalog = (content.catalog ?? []).filter((item) => item.name).slice(0, 10);
+  const catalogSection = (content.sections ?? []).find((section) => ["menu", "products", "services", "rooms"].includes(section));
+  const catalogTitle = content.catalog_title || (catalogSection ? NAV_LABELS[catalogSection] : "Lo que ofrecemos");
   const phoneHref = input.phone ? `tel:${input.phone.replace(/[^\d+]/g, "")}` : null;
   const mapQuery = encodeURIComponent([input.name, input.address, input.city].filter(Boolean).join(", "));
   const socials = input.socials.map(safeImageUrl).filter((url): url is string => Boolean(url));
@@ -107,6 +111,7 @@ export function renderMockupHtml(input: MockupInput) {
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-top: 28px; }
   .card { border-radius: 18px; padding: 24px; background: #fafafa; border-top: 5px solid var(--primary); }
   .card h3 { margin: 0 0 8px; color: var(--secondary); }
+  .card small { display: block; text-transform: uppercase; letter-spacing: .08em; color: var(--primary); font-weight: 600; }
   .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 28px; }
   .gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; }
   .contact { background: var(--primary); color: var(--on-primary); }
@@ -124,7 +129,7 @@ export function renderMockupHtml(input: MockupInput) {
 <header>
   <div class="wrap">
     <a class="brand" href="#inicio">${logo ? `<img src="${logo}" alt="Logo de ${e(input.name)}">` : ""}<span>${e(input.name)}</span></a>
-    <nav><a href="#nosotros">Nosotros</a><a href="#destacados">Qué ofrecemos</a>${gallery.length ? '<a href="#galeria">Galería</a>' : ""}<a href="#contacto">Contacto</a></nav>
+    <nav><a href="#nosotros">Nosotros</a>${catalog.length ? `<a href="#catalogo">${e(catalogTitle)}</a>` : ""}<a href="#destacados">Qué ofrecemos</a>${gallery.length ? '<a href="#galeria">Galería</a>' : ""}<a href="#contacto">Contacto</a></nav>
   </div>
 </header>
 <main>
@@ -143,6 +148,13 @@ export function renderMockupHtml(input: MockupInput) {
       ${aboutPhoto ? `<img src="${aboutPhoto}" alt="${e(input.name)}">` : '<div class="placeholder" aria-hidden="true"></div>'}
     </div>
   </section>
+  ${
+    catalog.length
+      ? `<section class="highlights" id="catalogo"><div class="wrap"><h2>${e(catalogTitle)}</h2><div class="cards">${catalog
+          .map((item) => `<article class="card">${item.group ? `<small>${e(item.group)}</small>` : ""}<h3>${e(item.name)}</h3><p>${e(item.text)}</p></article>`)
+          .join("")}</div></div></section>`
+      : ""
+  }
   ${
     content.highlights.length
       ? `<section class="highlights" id="destacados"><div class="wrap"><h2>Qué ofrecemos</h2><div class="cards">${content.highlights

@@ -34,6 +34,7 @@ export function MockupDialog({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exists, setExists] = useState(hasMockup);
+  const [designNotes, setDesignNotes] = useState<string | null>(null);
   const logoInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
 
@@ -56,11 +57,12 @@ export function MockupDialog({
 
 
   const runGeneration = async () => {
-    await call(`/api/companies/${companyId}/mockup`, { method: "POST" });
+    const data = await call<{ mockup: { content: { design_notes?: string } } }>(`/api/companies/${companyId}/mockup`, { method: "POST" });
+    setDesignNotes(data.mockup.content.design_notes || null);
     setExists(true);
     await loadPreview();
-    const data = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
-    setBrand(data.brand);
+    const refreshed = await call<{ brand: BrandDisplay }>(`/api/companies/${companyId}/brand`);
+    setBrand(refreshed.brand);
   };
 
   const openDialog = () => {
@@ -111,7 +113,7 @@ export function MockupDialog({
           <DialogHeader>
             <DialogTitle>Cómo quedaría la web de {companyName}</DialogTitle>
             <DialogDescription>
-              Es solo una imagen de muestra para enseñársela al cliente: no se crea ni se publica ninguna web. Se usan su logo, sus colores, las fotos de su web y de su ficha de Google Maps; si faltan, la IA crea fotos de ejemplo. El diseño y la paleta se eligen según el tipo de negocio.
+              Es solo una imagen de muestra para enseñársela al cliente: no se crea ni se publica ninguna web. La IA mira su logo y sus fotos reales (de su web, de Google Maps o las que subas) y lee su web para diseñar una página a su medida: elige la foto de portada, el estilo y las secciones (carta y reservas, tienda con carrito, servicios y cita…). Si faltan fotos, crea algunas de ejemplo. Si subes fotos nuevas, pulsa «Rehacer con IA» para que las tenga en cuenta.
             </DialogDescription>
           </DialogHeader>
 
@@ -133,7 +135,7 @@ export function MockupDialog({
                 )}
               </div>
               <span className="text-xs text-muted-foreground">
-                {brand?.colorSource === "ai" ? "Colores sacados del logo por la IA" : brand?.colorSource === "website" ? "Colores de su web" : ""}
+                {brand?.colorSource === "ai" ? "Colores sacados del logo por la IA" : brand?.colorSource === "logo" ? "Colores medidos en su logo" : brand?.colorSource === "website" ? "Colores de su web" : ""}
                 {brand?.mood ? ` · Estilo: ${brand.mood}` : ""}
               </span>
             </div>
@@ -181,6 +183,7 @@ export function MockupDialog({
             </p>
           )}
           {error && <p className="text-sm text-destructive">{error}</p>}
+          {designNotes && <p className="text-sm text-muted-foreground">Por qué este diseño: {designNotes}</p>}
 
           <div className="flex flex-wrap gap-2">
             {canEdit && aiConfigured && (
